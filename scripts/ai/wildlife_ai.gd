@@ -28,7 +28,8 @@ func _ready() -> void:
 	elif species == "wolf":
 		max_hp = 75.0
 		set_meta("interact_type", "tame_wolf")
-		set_meta("interact_prompt", "กดโต้ตอบ: เลี้ยงหมาป่าด้วยเนื้อดิบ (เป็นคู่หู)")
+		set_meta("interact_hold", 0.50)
+		set_meta("interact_prompt", "เลี้ยงหมาป่าด้วยเนื้อดิบ (เป็นคู่หู)")
 	hp = max_hp
 	_build_visuals()
 

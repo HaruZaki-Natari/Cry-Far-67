@@ -12,7 +12,8 @@ var _chase_cam: Camera3D
 func _ready() -> void:
 	add_to_group("vehicle")
 	set_meta("interact_type", "vehicle")
-	set_meta("interact_prompt", "กดโต้ตอบ: ขับเรือยนต์ในทะเลสาบ")
+	set_meta("interact_hold", 0.30)
+	set_meta("interact_prompt", "ขับเรือยนต์ในทะเลสาบ")
 	_build_boat()
 
 func _build_boat() -> void:

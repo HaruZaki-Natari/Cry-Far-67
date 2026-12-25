@@ -85,6 +85,11 @@ var mastery: Dictionary = {
 }
 
 var _current_interact_target: Node = null
+var _interact_prompt_text: String = ""
+var _interact_hold_duration: float = 0.0
+var _interact_hold_timer: float = 0.0
+var _interact_held: bool = false
+var _interact_fired: bool = false
 var _ui_blocked: bool = false
 var _stats_emit_cd: float = 0.0
 
@@ -95,6 +100,8 @@ func _ready() -> void:
 	EventBus.settings_toggled.connect(func(o): _ui_blocked = o)
 	EventBus.map_toggled.connect(func(o): _ui_blocked = o)
 	EventBus.wheel_toggled.connect(func(o): _ui_blocked = o)
+	EventBus.armory_toggled.connect(func(o): _ui_blocked = o)
+	call_deferred("select_weapon", 2)
 	call_deferred("_emit_all_ui")
 
 func _emit_all_ui() -> void:
@@ -125,7 +132,7 @@ func _physics_process(delta: float) -> void:
 	_process_movement(delta)
 	_process_survival(delta)
 	_process_weapons(delta)
-	_update_interaction_scan()
+	_update_interaction_scan(delta)
 	_update_blob_shadow()
 
 	_stats_emit_cd -= delta
@@ -592,23 +599,123 @@ func _broadcast_sound(pos: Vector3, radius: float) -> void:
 			if e.global_position.distance_to(pos) <= radius:
 				e.hear_sound(pos)
 
-func _update_interaction_scan() -> void:
+func _update_interaction_scan(delta: float) -> void:
+	if in_vehicle and is_instance_valid(current_vehicle):
+		if _interact_held:
+			_interact_hold_timer += delta
+			var prog := clampf(_interact_hold_timer / 0.35, 0.0, 1.0)
+			EventBus.proximity_prompt_changed.emit("ลงจากพาหนะ", prog, true)
+			if prog >= 1.0 and not _interact_fired:
+				_interact_fired = true
+				trigger_interact()
+		else:
+			_interact_hold_timer = 0.0
+			_interact_fired = false
+			EventBus.proximity_prompt_changed.emit("ลงจากพาหนะ", 0.0, true)
+		return
+
 	var origin := camera.global_position
 	var dir := -camera.global_transform.basis.z
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 3.8)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 4.0)
 	query.exclude = [get_rid()]
 	var res := space.intersect_ray(query)
 	var target: Node = null
 	var prompt := ""
+	var hold_dur := 0.0
 	if not res.is_empty():
 		var col = res["collider"]
 		if col and col.has_meta("interact_type") and str(col.get_meta("interact_type")) != "":
 			target = col
-			prompt = str(col.get_meta("interact_prompt", "กดโต้ตอบ"))
+			prompt = str(col.get_meta("interact_prompt", "โต้ตอบ"))
+			hold_dur = float(col.get_meta("interact_hold", 0.40))
 	if target != _current_interact_target:
 		_current_interact_target = target
+		_interact_prompt_text = prompt
+		_interact_hold_duration = hold_dur
+		_interact_hold_timer = 0.0
+		_interact_fired = false
 		EventBus.interact_prompt_changed.emit(prompt)
+		EventBus.proximity_prompt_changed.emit(prompt, 0.0, hold_dur > 0.05)
+	elif is_instance_valid(_current_interact_target):
+		if _interact_held and not _interact_fired:
+			if _interact_hold_duration <= 0.05:
+				_interact_fired = true
+				trigger_interact()
+			else:
+				_interact_hold_timer += delta
+				var prog := clampf(_interact_hold_timer / _interact_hold_duration, 0.0, 1.0)
+				EventBus.proximity_prompt_changed.emit(_interact_prompt_text, prog, true)
+				if prog >= 1.0:
+					_interact_fired = true
+					trigger_interact()
+		elif not _interact_held and _interact_hold_timer > 0.0:
+			_interact_hold_timer = 0.0
+			_interact_fired = false
+			EventBus.proximity_prompt_changed.emit(_interact_prompt_text, 0.0, _interact_hold_duration > 0.05)
+
+func set_interact_held(pressed: bool) -> void:
+	if pressed:
+		if not in_vehicle and not is_instance_valid(_current_interact_target):
+			start_reload()
+			return
+		_interact_held = true
+		_interact_fired = false
+	else:
+		_interact_held = false
+		_interact_hold_timer = 0.0
+		_interact_fired = false
+		if in_vehicle:
+			EventBus.proximity_prompt_changed.emit("ลงจากพาหนะ", 0.0, true)
+		elif is_instance_valid(_current_interact_target):
+			EventBus.proximity_prompt_changed.emit(_interact_prompt_text, 0.0, _interact_hold_duration > 0.05)
+
+func quick_melee() -> void:
+	if in_vehicle or _ui_blocked or not alive:
+		return
+	var prev_idx := weapon_idx
+	weapon_idx = 0
+	_fire_current_weapon()
+	weapon_idx = prev_idx
+	viewmodel.set_weapon(weapon_idx)
+	_emit_weapon()
+
+func buy_armory_item(item_id: String) -> void:
+	match item_id:
+		"refill_all":
+			if inventory["scrap"] >= 4:
+				inventory["scrap"] -= 4
+				reserve_ammo["bow"] += 10
+				reserve_ammo["pistol"] += 24
+				reserve_ammo["rifle"] += 45
+				reserve_ammo["shotgun"] += 12
+				EventBus.toast_message.emit("เติมกระสุนทุกชนิดจากคลังอาวุธแล้ว!", Color(0.45, 0.95, 0.6))
+		"buy_medkit":
+			if inventory["scrap"] >= 3:
+				inventory["scrap"] -= 3
+				inventory["medkits"] += 2
+				EventBus.toast_message.emit("รับยาฉีดฟื้นฟู +2 สำเร็จ", Color(0.45, 0.95, 0.6))
+		"buy_molotov":
+			if inventory["scrap"] >= 3:
+				inventory["scrap"] -= 3
+				inventory["molotovs"] += 2
+				EventBus.toast_message.emit("รับขวดเพลิง +2 สำเร็จ", Color(1.0, 0.6, 0.25))
+		"buy_armor":
+			if not inventory["leather_armor"] and inventory["scrap"] >= 6:
+				inventory["scrap"] -= 6
+				inventory["leather_armor"] = true
+				EventBus.toast_message.emit("ติดตั้งเกราะยุทธวิธีสำเร็จ! (-25% ดาเมจ)", Color(0.4, 0.85, 1.0))
+		"buy_pouch":
+			if not inventory["ammo_pouch"] and inventory["scrap"] >= 6:
+				inventory["scrap"] -= 6
+				inventory["ammo_pouch"] = true
+				reserve_ammo["pistol"] += 24
+				reserve_ammo["rifle"] += 45
+				reserve_ammo["shotgun"] += 12
+				EventBus.toast_message.emit("ติดตั้งซองกระสุนใหญ่สำเร็จ! (+50%)", Color(0.4, 0.85, 1.0))
+	EventBus.inventory_changed.emit(inventory)
+	_emit_weapon()
+	_emit_stats()
 
 func trigger_interact() -> void:
 	if in_vehicle and is_instance_valid(current_vehicle):
@@ -618,6 +725,8 @@ func trigger_interact() -> void:
 		return
 	var itype := str(_current_interact_target.get_meta("interact_type", ""))
 	match itype:
+		"armory_locker":
+			EventBus.armory_toggled.emit(true)
 		"campfire":
 			hp = max_hp
 			stamina = max_stamina

@@ -81,31 +81,46 @@ func _build_arms_and_weapons() -> void:
 	w1.add_child(arrow)
 	add_child(w1); _weapon_roots.append(w1)
 
-	# 2: Suppressed Pistol
+	# 2: Suppressed Pistol (with tactical reflex sight + two-hand grip like Far Cry 3)
 	var w2 := Node3D.new()
 	var p_slide := MeshInstance3D.new()
 	var pm := BoxMesh.new()
-	pm.size = Vector3(0.05, 0.065, 0.24)
+	pm.size = Vector3(0.055, 0.068, 0.26)
 	pm.material = gun_dark
 	p_slide.mesh = pm
 	p_slide.position = Vector3(0.0, 0.04, -0.14)
 	w2.add_child(p_slide)
+	var p_sight := MeshInstance3D.new()
+	var psm := CylinderMesh.new()
+	psm.top_radius = 0.024; psm.bottom_radius = 0.024; psm.height = 0.09
+	psm.material = gun_dark
+	p_sight.mesh = psm
+	p_sight.rotation_degrees = Vector3(90, 0, 0)
+	p_sight.position = Vector3(0.0, 0.092, -0.14)
+	w2.add_child(p_sight)
 	var p_sup := MeshInstance3D.new()
 	var sup_m := CylinderMesh.new()
-	sup_m.top_radius = 0.022; sup_m.bottom_radius = 0.022; sup_m.height = 0.20
+	sup_m.top_radius = 0.022; sup_m.bottom_radius = 0.022; sup_m.height = 0.18
 	sup_m.material = gun_dark
 	p_sup.mesh = sup_m
 	p_sup.rotation_degrees = Vector3(90, 0, 0)
-	p_sup.position = Vector3(0.0, 0.045, -0.35)
+	p_sup.position = Vector3(0.0, 0.045, -0.34)
 	w2.add_child(p_sup)
 	var p_grip := MeshInstance3D.new()
 	var pgm := BoxMesh.new()
-	pgm.size = Vector3(0.044, 0.12, 0.065)
+	pgm.size = Vector3(0.046, 0.12, 0.068)
 	pgm.material = gun_tan
 	p_grip.mesh = pgm
 	p_grip.position = Vector3(0.0, -0.04, -0.05)
 	p_grip.rotation_degrees = Vector3(14, 0, 0)
 	w2.add_child(p_grip)
+	var left_hand := MeshInstance3D.new()
+	var lhm := BoxMesh.new()
+	lhm.size = Vector3(0.085, 0.08, 0.18)
+	lhm.material = skin_mat
+	left_hand.mesh = lhm
+	left_hand.position = Vector3(-0.045, -0.045, -0.03)
+	w2.add_child(left_hand)
 	add_child(w2); _weapon_roots.append(w2)
 
 	# 3: Assault Rifle

@@ -3,14 +3,25 @@ extends Node
 const CONFIG_PATH := "user://config.json"
 
 const PRESETS := {
+	"ultra_low": {
+		"label": "ต่ำมาก (GameHub ลื่นสุด)",
+		"render_scale": 0.45,
+		"trees": 110,
+		"rocks": 30,
+		"grass": 110,
+		"particles": 60,
+		"fog_end": 65.0,
+		"clouds": false,
+		"blob_shadow": true
+	},
 	"low": {
 		"label": "ต่ำ (ประหยัดแบต)",
 		"render_scale": 0.55,
-		"trees": 140,
+		"trees": 150,
 		"rocks": 45,
-		"grass": 150,
-		"particles": 80,
-		"fog_end": 72.0,
+		"grass": 160,
+		"particles": 85,
+		"fog_end": 75.0,
 		"clouds": false,
 		"blob_shadow": true
 	},
@@ -21,25 +32,26 @@ const PRESETS := {
 		"rocks": 75,
 		"grass": 260,
 		"particles": 140,
-		"fog_end": 88.0,
+		"fog_end": 90.0,
 		"clouds": true,
 		"blob_shadow": true
 	},
 	"high": {
 		"label": "สูง (สวยคม)",
-		"render_scale": 0.80,
+		"render_scale": 0.85,
 		"trees": 300,
 		"rocks": 110,
 		"grass": 380,
 		"particles": 200,
-		"fog_end": 105.0,
+		"fog_end": 108.0,
 		"clouds": true,
 		"blob_shadow": true
 	}
 }
 
-var graphics_mode: String = "medium"
-var auto_tier: String = "medium"
+var graphics_mode: String = "low"
+var auto_tier: String = "low"
+var render_scale_override: float = 0.0 # 0.0 = use preset, 0.40..1.00 = manual override
 var fps_mode: String = "30"
 var orientation_mode: int = 4 # 4=Sensor Landscape, 0=Lock Left, 2=Lock Reverse
 var camera_sensitivity: float = 1.0
@@ -70,17 +82,28 @@ func get_effective_tier() -> String:
 		return auto_tier
 	if PRESETS.has(graphics_mode):
 		return graphics_mode
-	return "medium"
+	return "low"
 
 func get_preset() -> Dictionary:
 	return PRESETS[get_effective_tier()]
 
+func get_effective_render_scale() -> float:
+	if render_scale_override >= 0.35:
+		return clampf(render_scale_override, 0.40, 1.00)
+	return float(get_preset()["render_scale"])
+
 func set_graphics_mode(mode: String) -> void:
-	if mode != "low" and mode != "medium" and mode != "high" and mode != "auto":
-		mode = "medium"
+	if not PRESETS.has(mode) and mode != "auto":
+		mode = "low"
 	graphics_mode = mode
 	if mode != "auto":
 		auto_tier = mode
+		render_scale_override = 0.0
+	apply_graphics()
+	save_config()
+
+func set_render_scale_override(scale_val: float) -> void:
+	render_scale_override = clampf(scale_val, 0.40, 1.00)
 	apply_graphics()
 	save_config()
 
@@ -128,7 +151,7 @@ func apply_graphics() -> void:
 	var vp := get_viewport()
 	if vp:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = float(preset["render_scale"])
+		vp.scaling_3d_scale = get_effective_render_scale()
 	EventBus.graphics_changed.emit(get_effective_tier(), preset)
 
 func apply_fps() -> void:
@@ -140,7 +163,7 @@ func apply_fps() -> void:
 		"60":
 			Engine.max_fps = 60
 		"auto":
-			Engine.max_fps = 45 if get_effective_tier() != "low" else 30
+			Engine.max_fps = 45 if (get_effective_tier() == "medium" or get_effective_tier() == "high") else 30
 		"uncapped":
 			Engine.max_fps = 0
 		_:
@@ -167,8 +190,9 @@ func _set_bus_vol(bus_name: String, linear_val: float) -> void:
 		AudioServer.set_bus_volume_db(idx, linear_to_db(linear_val))
 
 func reset_defaults() -> void:
-	graphics_mode = "medium"
-	auto_tier = "medium"
+	graphics_mode = "low"
+	auto_tier = "low"
+	render_scale_override = 0.0
 	fps_mode = "30"
 	orientation_mode = 4
 	camera_sensitivity = 1.0
@@ -182,6 +206,7 @@ func reset_defaults() -> void:
 func save_config() -> void:
 	var data := {
 		"graphics_mode": graphics_mode,
+		"render_scale_override": render_scale_override,
 		"fps_mode": fps_mode,
 		"orientation_mode": orientation_mode,
 		"camera_sensitivity": camera_sensitivity,
@@ -207,8 +232,9 @@ func load_config() -> void:
 	f.close()
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
-	graphics_mode = str(parsed.get("graphics_mode", "medium"))
-	auto_tier = "medium" if graphics_mode == "auto" else graphics_mode
+	graphics_mode = str(parsed.get("graphics_mode", "low"))
+	auto_tier = "low" if graphics_mode == "auto" else graphics_mode
+	render_scale_override = float(parsed.get("render_scale_override", 0.0))
 	fps_mode = str(parsed.get("fps_mode", "30"))
 	orientation_mode = int(parsed.get("orientation_mode", 4))
 	camera_sensitivity = float(parsed.get("camera_sensitivity", 1.0))

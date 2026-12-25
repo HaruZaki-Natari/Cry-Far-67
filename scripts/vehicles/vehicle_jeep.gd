@@ -14,7 +14,8 @@ var _wheels: Array[MeshInstance3D] = []
 func _ready() -> void:
 	add_to_group("vehicle")
 	set_meta("interact_type", "vehicle")
-	set_meta("interact_prompt", "กดโต้ตอบ: ขับรถจี๊ปออฟโรด")
+	set_meta("interact_hold", 0.30)
+	set_meta("interact_prompt", "ขับรถจี๊ปออฟโรด")
 	_build_jeep()
 
 func _build_jeep() -> void:

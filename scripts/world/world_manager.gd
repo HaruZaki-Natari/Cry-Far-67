@@ -207,6 +207,20 @@ func _update_day_night() -> void:
 		_phase_last = phase
 	EventBus.time_updated.emit(day_time_hours, phase)
 
+func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+func _is_on_dirt_road(x: float, z: float) -> float:
+	var p := Vector2(x + sin(z * 0.05) * 2.6, z + cos(x * 0.05) * 2.6)
+	var d1 := _dist_to_segment(p, Vector2(CAMPFIRE_POS.x, CAMPFIRE_POS.z), Vector2(JEEP_SPAWN.x, JEEP_SPAWN.z))
+	var d2 := _dist_to_segment(p, Vector2(JEEP_SPAWN.x, JEEP_SPAWN.z), Vector2(OUTPOST_POS.x, OUTPOST_POS.z))
+	var d3 := _dist_to_segment(p, Vector2(CAMPFIRE_POS.x, CAMPFIRE_POS.z), Vector2(RADIO_TOWER_POS.x, RADIO_TOWER_POS.z))
+	var d4 := _dist_to_segment(p, Vector2(CAMPFIRE_POS.x, CAMPFIRE_POS.z), Vector2(BOAT_SPAWN.x, BOAT_SPAWN.z - 6.0))
+	var min_d := minf(minf(d1, d2), minf(d3, d4))
+	return clampf(1.0 - (min_d - 1.8) / 2.2, 0.0, 1.0)
+
 func _build_terrain() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -217,13 +231,16 @@ func _build_terrain() -> void:
 			var wx := -HALF_WORLD + float(gx) * step
 			var wz := -HALF_WORLD + float(gz) * step
 			var wy := get_height_at(wx, wz)
-			var col := Color(0.25, 0.46, 0.21)
-			if wy < WATER_LEVEL + 0.6:
-				col = Color(0.58, 0.52, 0.36) # sandy shore
+			var col := Color(0.24, 0.44, 0.19)
+			if wy < WATER_LEVEL + 0.65:
+				col = Color(0.66, 0.58, 0.40) # tropical sand shore
 			elif wy > 7.5:
-				col = Color(0.42, 0.39, 0.36) # rocky ridge
+				col = Color(0.42, 0.39, 0.35) # rocky ridge
 			elif Vector2(wx - OUTPOST_POS.x, wz - OUTPOST_POS.z).length() < 22.0:
-				col = Color(0.46, 0.38, 0.27) # dirt outpost ground
+				col = Color(0.50, 0.42, 0.30) # dirt outpost yard
+			var road_f := _is_on_dirt_road(wx, wz)
+			if road_f > 0.01 and wy >= WATER_LEVEL + 0.25:
+				col = col.lerp(Color(0.64, 0.55, 0.38), road_f)
 			st.set_color(col)
 			st.set_uv(Vector2(float(gx) * 0.4, float(gz) * 0.4))
 			st.add_vertex(Vector3(wx, wy, wz))
@@ -327,36 +344,42 @@ func _make_tree_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sides := 6
-	# Trunk (clockwise winding outside)
-	var tr := 0.24
-	var th := 2.2
-	for i in sides:
-		var a0 := float(i) / sides * TAU
-		var a1 := float(i + 1) / sides * TAU
-		var b0 := Vector3(cos(a0) * tr, 0.0, sin(a0) * tr)
-		var b1 := Vector3(cos(a1) * tr, 0.0, sin(a1) * tr)
-		var t0 := Vector3(cos(a0) * tr * 0.78, th, sin(a0) * tr * 0.78)
-		var t1 := Vector3(cos(a1) * tr * 0.78, th, sin(a1) * tr * 0.78)
-		var c := Color(0.34, 0.22, 0.14)
-		st.set_color(c); st.add_vertex(b0)
-		st.set_color(c); st.add_vertex(b1)
-		st.set_color(c); st.add_vertex(t0)
-		st.set_color(c); st.add_vertex(b1)
-		st.set_color(c); st.add_vertex(t1)
-		st.set_color(c); st.add_vertex(t0)
-	# Two foliage cones (clockwise p0 -> p1 -> apex)
-	for tier in 2:
-		var base_y := 1.8 + float(tier) * 1.5
-		var tip_y := base_y + 2.6 - float(tier) * 0.3
-		var rad := 1.85 - float(tier) * 0.45
-		var col_b := Color(0.14, 0.36, 0.15)
-		var col_t := Color(0.21, 0.48, 0.20)
-		var apex := Vector3(0.0, tip_y, 0.0)
+	# Curved tropical trunk (2 segments with slight lean)
+	var segs := [
+		[0.0, 0.25, 0.0, 1.5, 0.21, 0.28],
+		[1.5, 0.21, 0.28, 3.1, 0.14, 0.55]
+	]
+	for seg in segs:
+		var y0: float = seg[0]; var r0: float = seg[1]; var ox0: float = seg[2]
+		var y1: float = seg[3]; var r1: float = seg[4]; var ox1: float = seg[5]
 		for i in sides:
 			var a0 := float(i) / sides * TAU
 			var a1 := float(i + 1) / sides * TAU
-			var p0 := Vector3(cos(a0) * rad, base_y, sin(a0) * rad)
-			var p1 := Vector3(cos(a1) * rad, base_y, sin(a1) * rad)
+			var b0 := Vector3(ox0 + cos(a0) * r0, y0, sin(a0) * r0)
+			var b1 := Vector3(ox0 + cos(a1) * r0, y0, sin(a1) * r0)
+			var t0 := Vector3(ox1 + cos(a0) * r1, y1, sin(a0) * r1)
+			var t1 := Vector3(ox1 + cos(a1) * r1, y1, sin(a1) * r1)
+			var c := Color(0.40, 0.30, 0.20)
+			st.set_color(c); st.add_vertex(b0)
+			st.set_color(c); st.add_vertex(b1)
+			st.set_color(c); st.add_vertex(t0)
+			st.set_color(c); st.add_vertex(b1)
+			st.set_color(c); st.add_vertex(t1)
+			st.set_color(c); st.add_vertex(t0)
+	# Broad tropical leafy canopy cones (clockwise p0 -> p1 -> apex)
+	for tier in 2:
+		var base_y := 2.75 + float(tier) * 0.95
+		var tip_y := base_y + 1.85 - float(tier) * 0.25
+		var rad := 2.35 - float(tier) * 0.65
+		var col_b := Color(0.16, 0.40, 0.15)
+		var col_t := Color(0.28, 0.56, 0.22)
+		var cx := 0.55
+		var apex := Vector3(cx, tip_y, 0.0)
+		for i in sides:
+			var a0 := float(i) / sides * TAU
+			var a1 := float(i + 1) / sides * TAU
+			var p0 := Vector3(cx + cos(a0) * rad, base_y, sin(a0) * rad)
+			var p1 := Vector3(cx + cos(a1) * rad, base_y, sin(a1) * rad)
 			st.set_color(col_b); st.add_vertex(p0)
 			st.set_color(col_b); st.add_vertex(p1)
 			st.set_color(col_t); st.add_vertex(apex)
@@ -587,17 +610,60 @@ func _build_campfire() -> void:
 	roof.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
 	root.add_child(roof)
 
-	# Interactive trigger body
+	# Interactive trigger body for Campfire
 	var ib := StaticBody3D.new()
 	ib.position = Vector3(0.0, 0.7, 0.0)
 	ib.set_meta("interact_type", "campfire")
-	ib.set_meta("interact_prompt", "กดโต้ตอบ: พักผ่อน / ย่างเนื้อ / เซฟเกม")
+	ib.set_meta("interact_hold", 0.55)
+	ib.set_meta("interact_prompt", "พักผ่อน / ย่างเนื้อ / เซฟเกม")
 	var cs := CollisionShape3D.new()
 	var s := SphereShape3D.new()
 	s.radius = 1.6
 	cs.shape = s
 	ib.add_child(cs)
 	root.add_child(ib)
+
+	# GUNS FOR SALE - SELF SERVICE Armory Locker (Far Cry 3 style!)
+	var locker := StaticBody3D.new()
+	locker.position = Vector3(-2.4, 1.05, -2.1)
+	locker.set_meta("interact_type", "armory_locker")
+	locker.set_meta("interact_hold", 0.50)
+	locker.set_meta("interact_prompt", "เปิดตู้คลังอาวุธ (GUNS FOR SALE)")
+	var cab_mat := StandardMaterial3D.new()
+	cab_mat.albedo_color = Color(0.27, 0.31, 0.25)
+	var sign_mat := StandardMaterial3D.new()
+	sign_mat.albedo_color = Color(0.58, 0.14, 0.12)
+
+	var cab_mesh := MeshInstance3D.new()
+	var cm := BoxMesh.new(); cm.size = Vector3(1.25, 2.05, 0.65); cm.material = cab_mat
+	cab_mesh.mesh = cm
+	locker.add_child(cab_mesh)
+
+	var sign_plate := MeshInstance3D.new()
+	var spm := BoxMesh.new(); spm.size = Vector3(0.95, 0.68, 0.04); spm.material = sign_mat
+	sign_plate.mesh = spm
+	sign_plate.position = Vector3(0.0, 0.52, 0.34)
+	locker.add_child(sign_plate)
+
+	var sign_lbl := Label3D.new()
+	sign_lbl.text = "GUNS FOR\nSALE\n[SELF SERVICE]"
+	sign_lbl.font_size = 24
+	sign_lbl.position = Vector3(0.0, 0.52, 0.38)
+	sign_lbl.modulate = Color(0.96, 0.92, 0.84)
+	locker.add_child(sign_lbl)
+
+	var pad := MeshInstance3D.new()
+	var pm := BoxMesh.new(); pm.size = Vector3(0.22, 0.30, 0.05)
+	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color(0.15, 0.72, 0.85)
+	pm.material = pmat
+	pad.mesh = pm; pad.position = Vector3(-0.36, 0.0, 0.34)
+	locker.add_child(pad)
+
+	var lcs := CollisionShape3D.new()
+	var lbox := BoxShape3D.new(); lbox.size = Vector3(1.45, 2.15, 0.85)
+	lcs.shape = lbox
+	locker.add_child(lcs)
+	root.add_child(locker)
 
 func _build_radio_tower() -> void:
 	var base_y := get_height_at(RADIO_TOWER_POS.x, RADIO_TOWER_POS.z)
@@ -679,7 +745,15 @@ func _build_radio_tower() -> void:
 	var console := StaticBody3D.new()
 	console.position = Vector3(0.0, 10.4, 0.0)
 	console.set_meta("interact_type", "radio_tower")
-	console.set_meta("interact_prompt", "กดโต้ตอบ: เปิดเสาสัญญาณ (ปลดล็อกแผนที่)")
+	console.set_meta("interact_hold", 0.65)
+	console.set_meta("interact_prompt", "เปิดเสาสัญญาณ (ปลดล็อกแผนที่)")
+	var tower_marker := Label3D.new()
+	tower_marker.text = "เสาวิทยุ"
+	tower_marker.position = Vector3(0.0, 3.8, 0.0)
+	tower_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tower_marker.font_size = 56
+	tower_marker.modulate = Color(0.28, 0.88, 1.0)
+	console.add_child(tower_marker)
 	var cm := MeshInstance3D.new()
 	var cbox := BoxMesh.new()
 	cbox.size = Vector3(1.1, 1.3, 0.7)
@@ -805,7 +879,8 @@ func _build_outpost() -> void:
 	_alarm_box.position = Vector3(-1.5, 1.3, 0.2)
 	_alarm_box.add_to_group("alarm_panel")
 	_alarm_box.set_meta("interact_type", "alarm_panel")
-	_alarm_box.set_meta("interact_prompt", "กดโต้ตอบ: ตัดสายสัญญาณเตือนภัย")
+	_alarm_box.set_meta("interact_hold", 0.45)
+	_alarm_box.set_meta("interact_prompt", "ตัดสายสัญญาณเตือนภัย")
 	var abm := BoxMesh.new()
 	abm.size = Vector3(0.75, 1.1, 0.45)
 	var amat := StandardMaterial3D.new()
@@ -858,7 +933,15 @@ func _build_outpost() -> void:
 	var flag_body := StaticBody3D.new()
 	flag_body.position = Vector3(1.5, 1.1, 2.0)
 	flag_body.set_meta("interact_type", "flagpole")
-	flag_body.set_meta("interact_prompt", "กดโต้ตอบ: ยึดค่าย (ชักธงปลดปล่อย)")
+	flag_body.set_meta("interact_hold", 0.80)
+	flag_body.set_meta("interact_prompt", "ยึดค่าย (ชักธงปลดปล่อย)")
+	var op_marker := Label3D.new()
+	op_marker.text = "ค่ายพยัคฆ์แดง"
+	op_marker.position = Vector3(0.0, 6.2, 0.0)
+	op_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	op_marker.font_size = 64
+	op_marker.modulate = Color(1.0, 0.35, 0.25)
+	flag_body.add_child(op_marker)
 	var fcs := CollisionShape3D.new()
 	var fs := SphereShape3D.new()
 	fs.radius = 1.6
@@ -887,8 +970,9 @@ func _build_loot_caches() -> void:
 		var crate := StaticBody3D.new()
 		crate.position = Vector3(p.x, wy + 0.32, p.z)
 		crate.set_meta("interact_type", "loot_crate")
+		crate.set_meta("interact_hold", 0.30)
 		crate.set_meta("loot_id", i)
-		crate.set_meta("interact_prompt", "กดโต้ตอบ: เปิดกล่องเสบียงและกระสุน")
+		crate.set_meta("interact_prompt", "เปิดกล่องเสบียงและกระสุน")
 		var mi := MeshInstance3D.new()
 		mi.mesh = crate_mesh
 		crate.add_child(mi)

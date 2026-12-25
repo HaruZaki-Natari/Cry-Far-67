@@ -6,12 +6,8 @@
 [ext_resource type="Script" path="res://scripts/ui/craft_wheel.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/ui/settings_panel.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/ui/debug_overlay.gd" id="6"]
-
-[sub_resource type="StyleBoxFlat" id="hp_fill"]
-bg_color = Color(0.86, 0.16, 0.16, 1)
-
-[sub_resource type="StyleBoxFlat" id="stam_fill"]
-bg_color = Color(0.92, 0.76, 0.16, 1)
+[ext_resource type="Script" path="res://scripts/ui/proximity_prompt.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/ui/armory_panel.gd" id="8"]
 
 [sub_resource type="StyleBoxFlat" id="oxy_fill"]
 bg_color = Color(0.2, 0.78, 0.95, 1)
@@ -24,10 +20,10 @@ layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = 14.0
-offset_right = -16.0
-offset_bottom = -14.0
+offset_left = 14.0
+offset_top = 12.0
+offset_right = -14.0
+offset_bottom = -12.0
 mouse_filter = 2
 
 [node name="TouchControls" type="Control" parent="SafeRoot"]
@@ -37,53 +33,41 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 script = ExtResource("2")
 
-[node name="TopLeft" type="VBoxContainer" parent="SafeRoot"]
+[node name="BtnLT" type="Button" parent="SafeRoot"]
 layout_mode = 1
-offset_right = 270.0
-offset_bottom = 120.0
+offset_left = 16.0
+offset_top = 10.0
+offset_right = 140.0
+offset_bottom = 72.0
+theme_override_font_sizes/font_size = 20
+text = "LT เล็ง"
 
-[node name="HPBar" type="ProgressBar" parent="SafeRoot/TopLeft"]
-custom_minimum_size = Vector2(240, 16)
+[node name="TopLeftStatus" type="VBoxContainer" parent="SafeRoot"]
+layout_mode = 1
+offset_left = 160.0
+offset_top = 8.0
+offset_right = 410.0
+offset_bottom = 90.0
+mouse_filter = 2
+
+[node name="TimeLabel" type="Label" parent="SafeRoot/TopLeftStatus"]
 layout_mode = 2
-theme_override_styles/fill = SubResource("hp_fill")
-value = 100.0
-show_percentage = false
+theme_override_font_sizes/font_size = 15
+text = "08:00 (กลางวัน)"
 
-[node name="StamBar" type="ProgressBar" parent="SafeRoot/TopLeft"]
-custom_minimum_size = Vector2(240, 12)
+[node name="StatusLabel" type="Label" parent="SafeRoot/TopLeftStatus"]
 layout_mode = 2
-theme_override_styles/fill = SubResource("stam_fill")
-value = 100.0
-show_percentage = false
+theme_override_font_sizes/font_size = 15
+text = "HP 100"
 
-[node name="OxyBar" type="ProgressBar" parent="SafeRoot/TopLeft"]
+[node name="OxyBar" type="ProgressBar" parent="SafeRoot/TopLeftStatus"]
 visible = false
-custom_minimum_size = Vector2(240, 10)
+custom_minimum_size = Vector2(180, 10)
 layout_mode = 2
 theme_override_styles/fill = SubResource("oxy_fill")
 max_value = 25.0
 value = 25.0
 show_percentage = false
-
-[node name="TimeLabel" type="Label" parent="SafeRoot/TopLeft"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "08:00 (กลางวัน)"
-
-[node name="StatusLabel" type="Label" parent="SafeRoot/TopLeft"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 15
-text = ""
-
-[node name="MinimapPanel" type="PanelContainer" parent="SafeRoot"]
-layout_mode = 1
-offset_top = 118.0
-offset_right = 148.0
-offset_bottom = 266.0
-
-[node name="Minimap" type="Control" parent="SafeRoot/MinimapPanel"]
-layout_mode = 2
-script = ExtResource("3")
 
 [node name="TopCenter" type="VBoxContainer" parent="SafeRoot"]
 layout_mode = 1
@@ -91,13 +75,14 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -240.0
+offset_top = 6.0
 offset_right = 240.0
-offset_bottom = 86.0
+offset_bottom = 110.0
 mouse_filter = 2
 
 [node name="OutpostLabel" type="Label" parent="SafeRoot/TopCenter"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 text = "ค่ายพยัคฆ์แดง: 5 นาย"
 horizontal_alignment = 1
 
@@ -107,30 +92,234 @@ theme_override_font_sizes/font_size = 18
 text = ""
 horizontal_alignment = 1
 
-[node name="TopRight" type="VBoxContainer" parent="SafeRoot"]
+[node name="DebugOverlay" type="Label" parent="SafeRoot/TopCenter"]
+layout_mode = 2
+text = "FPS 30"
+horizontal_alignment = 1
+script = ExtResource("6")
+
+[node name="XboxTopRight" type="Control" parent="SafeRoot"]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -430.0
-offset_bottom = 92.0
-alignment = 2
+offset_left = -310.0
+offset_top = 8.0
+offset_right = -10.0
+offset_bottom = 148.0
+mouse_filter = 2
 
-[node name="Row" type="HBoxContainer" parent="SafeRoot/TopRight"]
-layout_mode = 2
-alignment = 2
+[node name="BtnRT" type="Button" parent="SafeRoot/XboxTopRight"]
+layout_mode = 0
+offset_left = 165.0
+offset_top = 4.0
+offset_right = 290.0
+offset_bottom = 66.0
+theme_override_font_sizes/font_size = 20
+text = "RT ยิง"
 
-[node name="DebugOverlay" type="Label" parent="SafeRoot/TopRight/Row"]
-layout_mode = 2
-text = "FPS 30"
+[node name="BtnLB" type="Button" parent="SafeRoot/XboxTopRight"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 74.0
+offset_right = 146.0
+offset_bottom = 132.0
+theme_override_font_sizes/font_size = 16
+text = "LB อาวุธ"
+
+[node name="BtnRB" type="Button" parent="SafeRoot/XboxTopRight"]
+layout_mode = 0
+offset_left = 165.0
+offset_top = 74.0
+offset_right = 290.0
+offset_bottom = 132.0
+theme_override_font_sizes/font_size = 16
+text = "RB เพลิง"
+
+[node name="RightWeapon" type="Control" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -320.0
+offset_top = 148.0
+offset_right = -14.0
+offset_bottom = 180.0
+mouse_filter = 2
+
+[node name="WeaponLabel" type="Label" parent="SafeRoot/RightWeapon"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_font_sizes/font_size = 17
+text = "หอกดึกดำบรรพ์  ระยะประชิด"
 horizontal_alignment = 2
-script = ExtResource("6")
 
-[node name="BtnSettings" type="Button" parent="SafeRoot/TopRight"]
-custom_minimum_size = Vector2(120, 48)
+[node name="MinimapHolder" type="Control" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -170.0
+offset_right = 172.0
+offset_bottom = -10.0
+
+[node name="Minimap" type="Control" parent="SafeRoot/MinimapHolder"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("3")
+
+[node name="DPad" type="Control" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 188.0
+offset_top = -166.0
+offset_right = 368.0
+offset_bottom = -8.0
+mouse_filter = 2
+
+[node name="DPadUp" type="Button" parent="SafeRoot/DPad"]
+layout_mode = 0
+offset_left = 60.0
+offset_top = 4.0
+offset_right = 120.0
+offset_bottom = 52.0
+text = "↑ ฮีล"
+
+[node name="DPadDown" type="Button" parent="SafeRoot/DPad"]
+layout_mode = 0
+offset_left = 60.0
+offset_top = 104.0
+offset_right = 120.0
+offset_bottom = 152.0
+text = "↓ โหมด"
+
+[node name="DPadLeft" type="Button" parent="SafeRoot/DPad"]
+layout_mode = 0
+offset_left = 4.0
+offset_top = 54.0
+offset_right = 64.0
+offset_bottom = 102.0
+text = "← หิน"
+
+[node name="DPadRight" type="Button" parent="SafeRoot/DPad"]
+layout_mode = 0
+offset_left = 116.0
+offset_top = 54.0
+offset_right = 176.0
+offset_bottom = 102.0
+text = "→ คราฟ"
+
+[node name="BottomCenter" type="HBoxContainer" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -125.0
+offset_top = -56.0
+offset_right = 125.0
+offset_bottom = -8.0
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="BtnViewMap" type="Button" parent="SafeRoot/BottomCenter"]
+custom_minimum_size = Vector2(106, 46)
 layout_mode = 2
-size_flags_horizontal = 8
-text = "ตั้งค่า"
+text = "⧉ แผนที่"
+
+[node name="BtnMenu" type="Button" parent="SafeRoot/BottomCenter"]
+custom_minimum_size = Vector2(106, 46)
+layout_mode = 2
+text = "☰ ตั้งค่า"
+
+[node name="ProximityPrompt" type="Control" parent="SafeRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -210.0
+offset_top = -128.0
+offset_right = 210.0
+offset_bottom = -74.0
+script = ExtResource("7")
+
+[node name="XboxRight" type="Control" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -350.0
+offset_top = -290.0
+offset_right = -10.0
+offset_bottom = -8.0
+mouse_filter = 2
+
+[node name="BtnL3" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 8.0
+offset_right = 148.0
+offset_bottom = 84.0
+theme_override_font_sizes/font_size = 15
+text = "L3 วิ่ง"
+
+[node name="BtnR3" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 248.0
+offset_top = 34.0
+offset_right = 324.0
+offset_bottom = 110.0
+theme_override_font_sizes/font_size = 15
+text = "R3 มีด"
+
+[node name="BtnY" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 152.0
+offset_top = 64.0
+offset_right = 232.0
+offset_bottom = 144.0
+theme_override_font_sizes/font_size = 20
+text = "Y ปืน"
+
+[node name="BtnX" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 68.0
+offset_top = 132.0
+offset_right = 148.0
+offset_bottom = 212.0
+theme_override_font_sizes/font_size = 18
+text = "X เก็บ"
+
+[node name="BtnB" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 238.0
+offset_top = 132.0
+offset_right = 318.0
+offset_bottom = 212.0
+theme_override_font_sizes/font_size = 18
+text = "B ย่อง"
+
+[node name="BtnA" type="Button" parent="SafeRoot/XboxRight"]
+layout_mode = 0
+offset_left = 152.0
+offset_top = 198.0
+offset_right = 232.0
+offset_bottom = 278.0
+theme_override_font_sizes/font_size = 18
+text = "A โดด"
 
 [node name="Center" type="Control" parent="SafeRoot"]
 layout_mode = 1
@@ -189,130 +378,6 @@ modulate = Color(0.5, 1, 0.65, 1)
 text = "ซ่อนตัวในพุ่มไม้"
 horizontal_alignment = 1
 
-[node name="InteractButton" type="Button" parent="SafeRoot"]
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -180.0
-offset_top = -110.0
-offset_right = 180.0
-offset_bottom = -56.0
-theme_override_font_sizes/font_size = 17
-text = "โต้ตอบ"
-
-[node name="RightWeapon" type="VBoxContainer" parent="SafeRoot"]
-layout_mode = 1
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -250.0
-offset_top = -310.0
-offset_bottom = -245.0
-
-[node name="WeaponLabel" type="Label" parent="SafeRoot/RightWeapon"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "หอกดึกดำบรรพ์\nระยะประชิด"
-horizontal_alignment = 2
-
-[node name="ActionButtons" type="Control" parent="SafeRoot"]
-layout_mode = 1
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -360.0
-offset_top = -250.0
-mouse_filter = 2
-
-[node name="BtnFire" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 230.0
-offset_top = 110.0
-offset_right = 344.0
-offset_bottom = 224.0
-theme_override_font_sizes/font_size = 20
-text = "ยิง/ตี"
-
-[node name="BtnADS" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 250.0
-offset_top = 34.0
-offset_right = 344.0
-offset_bottom = 96.0
-text = "เล็ง"
-
-[node name="BtnReload" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 148.0
-offset_top = 48.0
-offset_right = 236.0
-offset_bottom = 110.0
-text = "รีโหลด"
-
-[node name="BtnJump" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 128.0
-offset_top = 132.0
-offset_right = 216.0
-offset_bottom = 196.0
-text = "โดด"
-
-[node name="BtnCrouch" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 28.0
-offset_top = 176.0
-offset_right = 116.0
-offset_bottom = 238.0
-text = "ย่อง"
-
-[node name="BtnSprint" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 28.0
-offset_top = 104.0
-offset_right = 116.0
-offset_bottom = 166.0
-text = "วิ่ง"
-
-[node name="BtnWheel" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 148.0
-offset_top = -24.0
-offset_right = 252.0
-offset_bottom = 36.0
-text = "อาวุธ/คราฟ"
-
-[node name="BtnRock" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 36.0
-offset_top = 32.0
-offset_right = 128.0
-offset_bottom = 92.0
-text = "ปาหิน"
-
-[node name="BtnHeal" type="Button" parent="SafeRoot/ActionButtons"]
-layout_mode = 0
-offset_left = 36.0
-offset_top = -34.0
-offset_right = 128.0
-offset_bottom = 24.0
-text = "ฮีล"
-
-[node name="BtnFireMode" type="Button" parent="SafeRoot/ActionButtons"]
-visible = false
-layout_mode = 0
-offset_left = 264.0
-offset_top = -24.0
-offset_right = 344.0
-offset_bottom = 26.0
-text = "AUTO"
-
 [node name="CraftWheel" type="PanelContainer" parent="SafeRoot"]
 layout_mode = 1
 anchors_preset = 8
@@ -325,6 +390,19 @@ offset_top = -220.0
 offset_right = 310.0
 offset_bottom = 220.0
 script = ExtResource("4")
+
+[node name="ArmoryPanel" type="PanelContainer" parent="SafeRoot"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -305.0
+offset_top = -215.0
+offset_right = 305.0
+offset_bottom = 215.0
+script = ExtResource("8")
 
 [node name="SettingsPanel" type="PanelContainer" parent="SafeRoot"]
 layout_mode = 1
