@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cry Far 67 — v0.1-demo</title>
+    <meta
+      name="description"
+      content="โปรเจกต์เกมมือถือ Godot 4.8-stable (GLES3 / arm64-v8a) สำหรับ HaruZaki-Natari/Cry-Far-67"
+    />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #101714;
+        color: #f1f5f2;
+        padding: 1.5rem;
+      }
+      main {
+        max-width: 38rem;
+        width: 100%;
+        background: #18221d;
+        border: 1px solid #35473e;
+        border-radius: 0.75rem;
+        padding: 1.75rem;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.45rem;
+        color: #e6a145;
+      }
+      p {
+        margin: 0 0 1rem;
+        line-height: 1.6;
+        color: #cbd5cf;
+      }
+      ul {
+        margin: 0;
+        padding-left: 1.25rem;
+        line-height: 1.7;
+        color: #dbe4de;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9em;
+        background: #0f1613;
+        padding: 0.12rem 0.35rem;
+        border-radius: 0.25rem;
+        color: #f6c276;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Cry Far 67 — ระยะ 1 (v0.1-demo)</h1>
+      <p>
+        ไฟล์โปรเจกต์ Godot 4.8-stable (GLES3 Compatibility, arm64-v8a) พร้อมสำหรับซิงค์ขึ้น GitHub
+        และสั่ง build APK ผ่าน <code>.github/workflows/build-apk.yml</code>
+      </p>
+      <ul>
+        <li><code>project.godot</code> + 5 Autoload (Config, EventBus, SaveSystem, PoolManager, Perf)</li>
+        <li><code>scenes/main/test_ground.tscn</code> — พื้น 50×50 m + กล่อง 10 ใบ + หมอก 90 m</li>
+        <li><code>scenes/player/player.tscn</code> — FPS เคลื่อนที่, Stamina, ตกสูง, Blob Shadow</li>
+        <li><code>scenes/ui/hud.tscn</code> — จอยซ้าย dynamic 95 dp, ปุ่ม ≥48 dp, Safe Area, DebugOverlay</li>
+        <li><code>export_presets.cfg</code> — <code>com.cryfar67.game</code> (arm64-v8a, ASTC)</li>
+      </ul>
+    </main>
+  </body>
+</html>
