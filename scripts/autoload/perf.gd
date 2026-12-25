@@ -1,249 +1,127 @@
 extends Node
 
-const AUTO_EVAL_WINDOW_SEC: float = 30.0
-const DOWNGRADE_P99_MS: float = 40.0
-const UPGRADE_P99_MS: float = 18.0
-const UPGRADE_COOLDOWN_AFTER_DOWNGRADE_SEC: float = 120.0
-const MIN_CHANGE_INTERVAL_SEC: float = 60.0
-const HYSTERESIS_WINDOW_SEC: float = 300.0
-const MAX_CHANGES_IN_WINDOW: int = 3
-
-var fps: float = 0.0
-var frame_ms: float = 0.0
+var current_fps: float = 30.0
+var frame_ms: float = 33.3
 var draw_calls: int = 0
 var triangles: int = 0
 var ram_mb: float = 0.0
 
-var render_scale: float = 0.65
-var particle_scale: float = 0.70
-var thermal_guard_active: bool = false
+var _frame_times: Array[float] = []
+var _auto_eval_timer: float = 0.0
+var _bad_windows: int = 0
+var _good_windows: int = 0
+var _cooldown_timer: float = 0.0
+var _change_timestamps: Array[float] = []
 
-# โหมดวัดประสิทธิภาพจริง (Benchmark 30 วินาที)
-var is_benchmarking: bool = false
-var benchmark_duration: float = 30.0
-var benchmark_elapsed: float = 0.0
-var last_benchmark_results: Dictionary = {}
-
-var _metrics_timer: float = 0.0
-var _bench_frame_ms: Array[float] = []
-var _bench_draw_calls_sum: int = 0
-var _bench_triangles_sum: int = 0
-var _bench_samples: int = 0
-var _bench_progress_tick: float = 0.0
-
-# โหมดปรับกราฟิกอัตโนมัติพร้อม Hysteresis
-var _eval_elapsed: float = 0.0
-var _eval_frames_ms: Array[float] = []
-var _high_p99_streak: int = 0
-var _low_p99_streak: int = 0
-var _last_change_time: float = -999.0
-var _last_downgrade_time: float = -999.0
-var _change_history: Array[float] = []
-
-
-func _ready() -> void:
-	apply_config_settings()
-
-
-func reset_auto_graphics_state() -> void:
-	_eval_elapsed = 0.0
-	_eval_frames_ms.clear()
-	_high_p99_streak = 0
-	_low_p99_streak = 0
-
-
-func apply_config_settings() -> void:
-	if not is_benchmarking:
-		Engine.max_fps = Config.get_effective_fps_cap()
-	var preset: Dictionary = Config.get_active_preset()
-	render_scale = float(preset.get("render_scale", 0.65))
-	particle_scale = float(preset.get("particles", 140)) / float(Config.BUDGET_MAX_PARTICLES)
-	_apply_viewport_scale(render_scale)
-
-
-func start_benchmark(duration_sec: float = 30.0) -> void:
-	if is_benchmarking:
-		return
-	is_benchmarking = true
-	benchmark_duration = maxf(5.0, duration_sec)
-	benchmark_elapsed = 0.0
-	_bench_progress_tick = 0.0
-	_bench_frame_ms.clear()
-	_bench_draw_calls_sum = 0
-	_bench_triangles_sum = 0
-	_bench_samples = 0
-	Engine.max_fps = 0
-	EventBus.benchmark_started.emit(benchmark_duration)
-
+var benchmark_active: bool = false
+var _bench_timer: float = 0.0
+var _bench_frames: Array[float] = []
+var _prev_fps_mode: String = "30"
 
 func _process(delta: float) -> void:
-	var current_ms: float = delta * 1000.0
-	frame_ms = lerpf(frame_ms, current_ms, 0.2) if frame_ms > 0.0 else current_ms
+	var ms := delta * 1000.0
+	_frame_times.append(ms)
+	if _frame_times.size() > 180:
+		_frame_times.pop_front()
 
-	if is_benchmarking:
-		_process_benchmark(delta, current_ms)
-	elif Config.graphics_mode == "auto":
-		_process_auto_graphics(delta, current_ms)
+	current_fps = Engine.get_frames_per_second()
+	frame_ms = ms
+	draw_calls = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	triangles = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	ram_mb = OS.get_static_memory_usage() / (1024.0 * 1024.0)
 
-	_metrics_timer += delta
-	if _metrics_timer >= 0.25:
-		_metrics_timer = 0.0
-		_sample_metrics()
+	if _cooldown_timer > 0.0:
+		_cooldown_timer -= delta
 
+	if Config.graphics_mode == "auto" and not benchmark_active:
+		_auto_eval_timer += delta
+		if _auto_eval_timer >= 15.0:
+			_auto_eval_timer = 0.0
+			_evaluate_auto_tier()
 
-func _process_auto_graphics(delta: float, current_ms: float) -> void:
-	_eval_elapsed += delta
-	_eval_frames_ms.append(current_ms)
-	if _eval_elapsed < AUTO_EVAL_WINDOW_SEC:
-		return
+	if benchmark_active:
+		_bench_frames.append(ms)
+		_bench_timer += delta
+		if _bench_timer >= 30.0:
+			_finish_benchmark()
 
-	var p99_ms: float = _compute_percentile(_eval_frames_ms, 0.99)
-	_eval_elapsed = 0.0
-	_eval_frames_ms.clear()
-
-	if p99_ms > DOWNGRADE_P99_MS:
-		_high_p99_streak += 1
-		_low_p99_streak = 0
-		if _high_p99_streak >= 2:
-			_try_step_tier(-1)
-	elif p99_ms < UPGRADE_P99_MS:
-		_low_p99_streak += 1
-		_high_p99_streak = 0
-		if _low_p99_streak >= 2:
-			_try_step_tier(1)
-	else:
-		_high_p99_streak = 0
-		_low_p99_streak = 0
-
-
-func _try_step_tier(direction: int) -> void:
-	var now_sec: float = float(Time.get_ticks_msec()) / 1000.0
-	if (now_sec - _last_change_time) < MIN_CHANGE_INTERVAL_SEC:
-		return
-
-	# เก็บประวัติการเปลี่ยนในหน้าต่าง 5 นาที (ห้ามเปลี่ยนเกิน 3 ครั้ง)
-	var filtered: Array[float] = []
-	for t: float in _change_history:
-		if (now_sec - t) <= HYSTERESIS_WINDOW_SEC:
-			filtered.append(t)
-	_change_history = filtered
-	if _change_history.size() >= MAX_CHANGES_IN_WINDOW:
-		return
-
-	var order: Array[String] = ["low", "medium", "high"]
-	var idx: int = order.find(Config.active_graphics_tier)
-	if idx == -1:
-		idx = 1
-
-	if direction < 0:
-		if idx <= 0:
-			return
-		var next_tier: String = order[idx - 1]
-		_last_change_time = now_sec
-		_last_downgrade_time = now_sec
-		_change_history.append(now_sec)
-		_high_p99_streak = 0
-		_low_p99_streak = 0
-		thermal_guard_active = (next_tier == "low")
-		Config.set_auto_graphics_tier(next_tier)
-	elif direction > 0:
-		if idx >= order.size() - 1:
-			return
-		if (now_sec - _last_downgrade_time) < UPGRADE_COOLDOWN_AFTER_DOWNGRADE_SEC:
-			return
-		var next_tier: String = order[idx + 1]
-		_last_change_time = now_sec
-		_change_history.append(now_sec)
-		_high_p99_streak = 0
-		_low_p99_streak = 0
-		thermal_guard_active = false
-		Config.set_auto_graphics_tier(next_tier)
-
-
-func _process_benchmark(delta: float, current_ms: float) -> void:
-	benchmark_elapsed += delta
-	_bench_frame_ms.append(current_ms)
-	_bench_draw_calls_sum += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
-	_bench_triangles_sum += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-	_bench_samples += 1
-
-	_bench_progress_tick += delta
-	if _bench_progress_tick >= 0.2:
-		_bench_progress_tick = 0.0
-		EventBus.benchmark_progress.emit(benchmark_elapsed, benchmark_duration)
-
-	if benchmark_elapsed >= benchmark_duration:
-		_finish_benchmark()
-
-
-func _finish_benchmark() -> void:
-	is_benchmarking = false
-	_sample_metrics()
-
-	var count: int = _bench_frame_ms.size()
-	var sum_ms: float = 0.0
-	for v: float in _bench_frame_ms:
-		sum_ms += v
-
-	var avg_ms: float = (sum_ms / float(count)) if count > 0 else 33.3
-	var avg_fps: float = (1000.0 / avg_ms) if avg_ms > 0.0 else 0.0
-	var p95_ms: float = _compute_percentile(_bench_frame_ms, 0.95)
-	var p99_ms: float = _compute_percentile(_bench_frame_ms, 0.99)
-
-	var avg_dc: int = int(round(float(_bench_draw_calls_sum) / float(maxi(1, _bench_samples))))
-	var avg_tri: int = int(round(float(_bench_triangles_sum) / float(maxi(1, _bench_samples))))
-	var rec_cap: int = 30
-	if p99_ms <= 16.0:
-		rec_cap = 60
-	elif p99_ms <= 22.0:
-		rec_cap = 45
-
-	Config.auto_fps_cap = rec_cap
-	Config.save_config()
-	apply_config_settings()
-
-	last_benchmark_results = {
-		"avg_fps": avg_fps,
-		"avg_ms": avg_ms,
-		"p95_ms": p95_ms,
-		"p99_ms": p99_ms,
-		"avg_draw_calls": avg_dc,
-		"avg_triangles": avg_tri,
-		"ram_mb": ram_mb,
-		"recommended_cap": rec_cap,
-		"applied_cap": Config.get_effective_fps_cap(),
-		"render_scale": render_scale,
-		"graphics_tier": Config.get_tier_label(),
-		"samples": count,
-	}
-
-	print("=== CRY FAR 67 BENCHMARK (%s) ===" % Config.GAME_VERSION)
-	print("avg_fps=%.1f | avg_ms=%.2f | p95_ms=%.2f | p99_ms=%.2f" % [avg_fps, avg_ms, p95_ms, p99_ms])
-	print("draw_call=%d | tri=%d | ram_mb=%.1f | scale=%.2f | tier=%s" % [avg_dc, avg_tri, ram_mb, render_scale, Config.active_graphics_tier])
-	print("recommended_fps_cap=%d | active_cap=%d" % [rec_cap, Config.get_effective_fps_cap()])
-	print("=====================================")
-
-	EventBus.benchmark_finished.emit(last_benchmark_results)
-
-
-func _compute_percentile(values: Array[float], pct: float) -> float:
-	if values.is_empty():
+func _percentile(arr: Array[float], p: float) -> float:
+	if arr.is_empty():
 		return 33.3
-	var sorted: Array[float] = values.duplicate()
+	var sorted := arr.duplicate()
 	sorted.sort()
-	var idx: int = clampi(int(floor(pct * float(sorted.size() - 1))), 0, sorted.size() - 1)
+	var idx := clampi(int(floor(p * float(sorted.size() - 1))), 0, sorted.size() - 1)
 	return sorted[idx]
 
+func _evaluate_auto_tier() -> void:
+	if _cooldown_timer > 0.0 or _frame_times.size() < 30:
+		return
+	var now := Time.get_ticks_msec() * 0.001
+	var recent_changes: Array[float] = []
+	for t in _change_timestamps:
+		if now - t < 300.0:
+			recent_changes.append(t)
+	_change_timestamps = recent_changes
+	if _change_timestamps.size() >= 3:
+		return
 
-func _sample_metrics() -> void:
-	fps = Engine.get_frames_per_second()
-	draw_calls = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
-	triangles = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-	ram_mb = float(OS.get_static_memory_usage()) / 1048576.0
+	var p99 := _percentile(_frame_times, 0.99)
+	var tier := Config.get_effective_tier()
+	if p99 > 40.0:
+		_bad_windows += 1
+		_good_windows = 0
+		if _bad_windows >= 2:
+			_bad_windows = 0
+			var next_tier := "medium" if tier == "high" else "low"
+			if next_tier != tier:
+				Config.set_auto_tier(next_tier)
+				_cooldown_timer = 60.0
+				_change_timestamps.append(now)
+	elif p99 < 18.0:
+		_good_windows += 1
+		_bad_windows = 0
+		if _good_windows >= 4:
+			_good_windows = 0
+			var up_tier := "medium" if tier == "low" else "high"
+			if up_tier != tier:
+				Config.set_auto_tier(up_tier)
+				_cooldown_timer = 120.0
+				_change_timestamps.append(now)
+	else:
+		_bad_windows = 0
+		_good_windows = 0
 
+func start_benchmark() -> void:
+	if benchmark_active:
+		return
+	benchmark_active = true
+	_bench_timer = 0.0
+	_bench_frames.clear()
+	_prev_fps_mode = Config.fps_mode
+	Engine.max_fps = 0
+	EventBus.toast_message.emit("เริ่มวัดประสิทธิภาพ 30 วินาที (ปลดล็อก FPS)...", Color(0.3, 0.85, 1.0))
 
-func _apply_viewport_scale(scale_value: float) -> void:
-	var vp: Viewport = get_viewport()
-	if vp != null:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = scale_value
+func _finish_benchmark() -> void:
+	benchmark_active = false
+	Config.set_fps_mode(_prev_fps_mode)
+	var total := 0.0
+	for v in _bench_frames:
+		total += v
+	var avg_ms := total / maxf(1.0, float(_bench_frames.size()))
+	var avg_fps := 1000.0 / maxf(1.0, avg_ms)
+	var p95 := _percentile(_bench_frames, 0.95)
+	var p99 := _percentile(_bench_frames, 0.99)
+	var summary := {
+		"avg_fps": avg_fps,
+		"p95_ms": p95,
+		"p99_ms": p99,
+		"draw_calls": draw_calls,
+		"triangles": triangles,
+		"ram_mb": ram_mb
+	}
+	print("[CryFar67 Benchmark] ", summary)
+	EventBus.benchmark_finished.emit(summary)
+	EventBus.toast_message.emit(
+		"Benchmark เสร็จ: เฉลี่ย %.1f FPS | p99 %.1f ms | DC %d" % [avg_fps, p99, draw_calls],
+		Color(0.35, 1.0, 0.55)
+	)

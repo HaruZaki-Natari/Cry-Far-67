@@ -1,307 +1,794 @@
 extends CharacterBody3D
-class_name PlayerController
 
-const STAND_HEIGHT: float = 1.80
-const CROUCH_HEIGHT: float = 1.15
-const BODY_RADIUS: float = 0.35
+const WEAPONS := [
+	{"id": "spear", "name": "หอกดึกดำบรรพ์", "dmg": 48.0, "mag_size": 0, "rate": 0.52, "noise": 4.0, "range": 2.9, "auto": false},
+	{"id": "bow", "name": "ธนูดึกดำบรรพ์", "dmg": 78.0, "mag_size": 1, "rate": 0.65, "noise": 6.0, "range": 85.0, "auto": false},
+	{"id": "pistol", "name": "ปืนพกเก็บเสียง", "dmg": 34.0, "mag_size": 12, "rate": 0.22, "noise": 10.0, "range": 75.0, "auto": false},
+	{"id": "rifle", "name": "ไรเฟิลจู่โจม", "dmg": 28.0, "mag_size": 30, "rate": 0.11, "noise": 45.0, "range": 95.0, "auto": true},
+	{"id": "shotgun", "name": "ลูกซองจู่โจม", "dmg": 18.0, "mag_size": 6, "rate": 0.72, "noise": 52.0, "range": 38.0, "auto": false}
+]
 
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
-@onready var collision_shape: CollisionShape3D = $CollisionShape3D
-@onready var stand_check_ray: RayCast3D = $StandCheckRay
-@onready var shadow_ray: RayCast3D = $ShadowRay
+@onready var viewmodel: Node3D = $Head/Camera3D/ViewModel
 @onready var blob_shadow: MeshInstance3D = $BlobShadow
+@onready var col_shape: CollisionShape3D = $CollisionShape3D
 
+var world_mgr: Node = null
+var fire_mgr: Node = null
+var audio_mgr: Node = null
+
+# Movement & Survival stats
 var hp: float = 100.0
 var max_hp: float = 100.0
-var stamina: float = Config.STAMINA_MAX
-var max_stamina: float = Config.STAMINA_MAX
+var stamina: float = 100.0
+var max_stamina: float = 100.0
+var oxygen: float = 25.0
+var max_oxygen: float = 25.0
+var bleeding: bool = false
+var alive: bool = true
 
 var is_crouching: bool = false
 var is_sprinting: bool = false
-var _sprint_requested: bool = false
-var _crouch_requested: bool = false
-var _exhausted: bool = false
+var is_ads: bool = false
+var in_vehicle: bool = false
+var current_vehicle: Node = null
+var stealth_in_bush: bool = false
 
 var _yaw: float = 0.0
 var _pitch: float = 0.0
 var _coyote_timer: float = 0.0
-var _jump_buffer_timer: float = 0.0
-var _was_on_floor: bool = true
+var _jump_buffer: float = 0.0
 var _air_peak_y: float = 0.0
+var _was_on_floor: bool = true
+var _step_dist: float = 0.0
+var _bleed_tick: float = 0.0
+var _stamina_regen_delay: float = 0.0
 
-var _touch_move: Vector2 = Vector2.ZERO
-var _spawn_position: Vector3 = Vector3(0.0, 0.5, 10.0)
-var _blob_mat: StandardMaterial3D = null
-var _step_distance_accum: float = 0.0
-var _step_index: int = 0
-var _blob_shadow_enabled: bool = true
+# Virtual touch inputs
+var move_input: Vector2 = Vector2.ZERO
+var look_delta: Vector2 = Vector2.ZERO
+var fire_held: bool = false
 
+# Weapons & Ammo
+var weapon_idx: int = 0
+var rifle_auto: bool = true
+var _fire_cd: float = 0.0
+var _reloading: bool = false
+var _reload_timer: float = 0.0
+var _bow_charge: float = 0.0
+var _bow_drawing: bool = false
+
+var mag_ammo: Dictionary = {"bow": 1, "pistol": 12, "rifle": 30, "shotgun": 6}
+var reserve_ammo: Dictionary = {"bow": 14, "pistol": 48, "rifle": 90, "shotgun": 24}
+
+# Inventory & Crafting
+var inventory: Dictionary = {
+	"scrap": 12,
+	"raw_meat": 1,
+	"cooked_meat": 1,
+	"hide": 2,
+	"medkits": 2,
+	"molotovs": 2,
+	"leather_armor": false,
+	"ammo_pouch": false
+}
+
+# Progression via Actions (NO LEVELS!)
+var mastery: Dictionary = {
+	"kills": 0,
+	"takedowns": 0,
+	"headshots": 0,
+	"hunts": 0,
+	"outposts": 0,
+	"reputation": 0
+}
+
+var _current_interact_target: Node = null
+var _ui_blocked: bool = false
+var _stats_emit_cd: float = 0.0
 
 func _ready() -> void:
-	_spawn_position = global_position
-	camera.fov = Config.CAM_FOV_BASE
-	camera.far = 180.0
-	_setup_blob_shadow()
-	_apply_capsule_height(STAND_HEIGHT)
-	head.position.y = Config.CAM_HEIGHT_STAND
-	EventBus.graphics_tier_changed.connect(_on_graphics_tier_changed)
-	_blob_shadow_enabled = bool(Config.get_active_preset().get("blob_shadow", true))
-	EventBus.player_hp_changed.emit(hp, max_hp)
-	EventBus.player_stamina_changed.emit(stamina, max_stamina)
+	add_to_group("player")
+	add_to_group("damageable")
+	add_to_group("flammable_actor")
+	EventBus.settings_toggled.connect(func(o): _ui_blocked = o)
+	EventBus.map_toggled.connect(func(o): _ui_blocked = o)
+	EventBus.wheel_toggled.connect(func(o): _ui_blocked = o)
+	call_deferred("_emit_all_ui")
 
+func _emit_all_ui() -> void:
+	_emit_stats()
+	_emit_weapon()
+	EventBus.inventory_changed.emit(inventory)
+	EventBus.mastery_changed.emit(mastery)
 
 func _physics_process(delta: float) -> void:
-	_update_crouch_state()
-	_update_timers(delta)
-	_update_movement(delta)
-	_update_footsteps(delta)
-	_update_fall_damage()
-	_update_camera_height(delta)
+	if not alive:
+		return
+
+	if in_vehicle and is_instance_valid(current_vehicle):
+		camera.current = false
+		viewmodel.visible = false
+		global_position = current_vehicle.global_position + Vector3(0, 1.5, 0)
+		return
+	else:
+		camera.current = true
+		viewmodel.visible = true
+
+	if _ui_blocked:
+		fire_held = false
+		return
+
+	_handle_keyboard_fallback()
+	_process_look(delta)
+	_process_movement(delta)
+	_process_survival(delta)
+	_process_weapons(delta)
+	_update_interaction_scan()
 	_update_blob_shadow()
 
+	_stats_emit_cd -= delta
+	if _stats_emit_cd <= 0.0:
+		_stats_emit_cd = 0.1
+		_emit_stats()
 
-func set_touch_move(move_vec: Vector2) -> void:
-	_touch_move = move_vec.limit_length(1.0)
-
-
-func add_look_delta(delta_rad: Vector2) -> void:
-	_yaw -= delta_rad.x
-	_pitch = clampf(_pitch - delta_rad.y, deg_to_rad(-82.0), deg_to_rad(82.0))
-	rotation.y = _yaw
-	head.rotation.x = _pitch
-
-
-func request_jump() -> void:
-	_jump_buffer_timer = Config.JUMP_BUFFER_TIME
-
-
-func toggle_crouch() -> void:
-	set_crouch(not _crouch_requested)
-
-
-func set_crouch(active: bool) -> void:
-	_crouch_requested = active
-	if active:
-		_sprint_requested = false
-
-
-func toggle_sprint() -> void:
-	set_sprint(not _sprint_requested)
-
-
-func set_sprint(active: bool) -> void:
-	_sprint_requested = active
-	if active and is_crouching:
-		_crouch_requested = false
-
-
-func apply_damage(amount: float, source_type: String = "generic") -> void:
-	if amount <= 0.0:
-		return
-	hp = maxf(0.0, hp - amount)
-	EventBus.player_hp_changed.emit(hp, max_hp)
-	EventBus.player_damaged.emit(amount, source_type)
-	Config.trigger_haptic(Config.HAPTIC_DAMAGE_MS)
-	if hp <= 0.0:
-		_respawn_demo()
-
-
-func get_save_snapshot() -> Dictionary:
-	return {
-		"position": [global_position.x, global_position.y, global_position.z],
-		"yaw": _yaw,
-		"pitch": _pitch,
-		"hp": hp,
-		"stamina": stamina,
-		"crouching": is_crouching,
-	}
-
-
-func _update_timers(delta: float) -> void:
-	if is_on_floor():
-		_coyote_timer = Config.COYOTE_TIME
-	else:
-		_coyote_timer = maxf(0.0, _coyote_timer - delta)
-
-	if _jump_buffer_timer > 0.0:
-		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
-
-
-func _update_crouch_state() -> void:
-	var next_crouch: bool = _crouch_requested or Input.is_action_pressed("crouch")
-	if not next_crouch and is_crouching:
-		stand_check_ray.force_raycast_update()
-		if stand_check_ray.is_colliding():
-			next_crouch = true
-
-	if next_crouch != is_crouching:
-		is_crouching = next_crouch
-		_apply_capsule_height(CROUCH_HEIGHT if is_crouching else STAND_HEIGHT)
-		EventBus.player_crouch_changed.emit(is_crouching)
-
-
-func _update_movement(delta: float) -> void:
-	var key_input: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
-	var move_input: Vector2 = _touch_move
-	if key_input.length_squared() > move_input.length_squared():
-		move_input = key_input
-
-	var wants_sprint: bool = (_sprint_requested or Input.is_action_pressed("sprint")) and not is_crouching and move_input.length() > 0.15
-	if _exhausted and stamina >= Config.STAMINA_SPRINT_MIN_RESUME:
-		_exhausted = false
-
-	var active_sprint: bool = wants_sprint and not _exhausted and stamina > 0.0
-	if active_sprint:
-		stamina = maxf(0.0, stamina - Config.STAMINA_SPRINT_DRAIN * delta)
-		if stamina <= 0.0:
-			_exhausted = true
-			active_sprint = false
-			_sprint_requested = false
-	else:
-		stamina = minf(max_stamina, stamina + Config.STAMINA_REGEN_RATE * delta)
-
-	if active_sprint != is_sprinting:
-		is_sprinting = active_sprint
-		EventBus.player_sprint_changed.emit(is_sprinting)
-
-	EventBus.player_stamina_changed.emit(stamina, max_stamina)
-
-	var target_speed: float = Config.WALK_SPEED
-	if is_crouching:
-		target_speed = Config.CROUCH_SPEED
-	elif is_sprinting:
-		target_speed = Config.SPRINT_SPEED
-
-	var forward_dir: Vector3 = -global_transform.basis.z
-	var right_dir: Vector3 = global_transform.basis.x
-	var move_dir: Vector3 = (right_dir * move_input.x + forward_dir * -move_input.y)
-	if move_dir.length() > 1.0:
-		move_dir = move_dir.normalized()
-
-	var accel: float = 16.0 if is_on_floor() else 6.0
-	velocity.x = lerpf(velocity.x, move_dir.x * target_speed, clampf(accel * delta, 0.0, 1.0))
-	velocity.z = lerpf(velocity.z, move_dir.z * target_speed, clampf(accel * delta, 0.0, 1.0))
-
+func _handle_keyboard_fallback() -> void:
+	var kb := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	if kb.length() > 0.05:
+		move_input = kb
+	elif OS.has_feature("pc") and Input.get_connected_joypads().is_empty():
+		pass
 	if Input.is_action_just_pressed("jump"):
 		request_jump()
+	if Input.is_action_just_pressed("crouch"):
+		toggle_crouch()
 
-	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0:
-		velocity.y = Config.get_jump_velocity()
-		_jump_buffer_timer = 0.0
+func add_look_delta(delta_px: Vector2) -> void:
+	var sens := 0.0028 * Config.camera_sensitivity
+	if is_ads:
+		sens *= 0.62
+	_yaw -= delta_px.x * sens
+	_pitch = clampf(_pitch - delta_px.y * sens, deg_to_rad(-78.0), deg_to_rad(78.0))
+
+func _process_look(_delta: float) -> void:
+	if look_delta.length_squared() > 0.0:
+		add_look_delta(look_delta)
+		look_delta = Vector2.ZERO
+	rotation.y = _yaw
+	head.rotation.x = _pitch
+	var target_fov := 55.0 if is_ads else 75.0
+	camera.fov = lerpf(camera.fov, target_fov, get_physics_process_delta_time() * 12.0)
+
+func request_jump() -> void:
+	if in_vehicle or not alive:
+		return
+	_jump_buffer = 0.12
+
+func toggle_crouch() -> void:
+	if in_vehicle or not alive:
+		return
+	is_crouching = not is_crouching
+	if is_crouching:
+		is_sprinting = false
+
+func set_sprint(enabled: bool) -> void:
+	is_sprinting = enabled and not is_crouching
+
+func toggle_ads() -> void:
+	if in_vehicle or not alive:
+		return
+	is_ads = not is_ads
+
+func _process_movement(delta: float) -> void:
+	var water_depth := 0.0
+	if world_mgr and world_mgr.has_method("get_water_depth"):
+		water_depth = world_mgr.get_water_depth(global_position.x, global_position.z)
+
+	var swimming := water_depth > 0.65
+	var wading := water_depth > 0.08 and not swimming
+
+	# Crouch head height
+	var target_head_y := 1.02 if is_crouching else 1.62
+	head.position.y = lerpf(head.position.y, target_head_y, delta * 11.0)
+	if col_shape and col_shape.shape is CapsuleShape3D:
+		(col_shape.shape as CapsuleShape3D).height = 1.25 if is_crouching else 1.80
+
+	var input_dir := Vector2(move_input.x, move_input.y)
+	if input_dir.length() > 1.0:
+		input_dir = input_dir.normalized()
+
+	var fwd := -global_transform.basis.z
+	var right := global_transform.basis.x
+	var wish_dir := (right * input_dir.x + fwd * (-input_dir.y)).normalized()
+
+	var speed := 4.2
+	if is_crouching:
+		speed = 1.9
+	elif is_sprinting and stamina > 4.0 and input_dir.length() > 0.2:
+		speed = 7.0
+		stamina = maxf(0.0, stamina - 18.0 * delta)
+		_stamina_regen_delay = 1.0
+	if wading:
+		speed *= 0.70
+	elif swimming:
+		speed = 3.3
+
+	if swimming:
+		var look_fwd := -camera.global_transform.basis.z
+		var swim_vec := (right * input_dir.x + look_fwd * (-input_dir.y))
+		if swim_vec.length() > 0.1:
+			swim_vec = swim_vec.normalized() * speed
+		velocity = velocity.lerp(swim_vec, delta * 6.0)
+		var water_surf := -1.8 # matches WorldManager.WATER_LEVEL
+		if global_position.y > water_surf - 0.35 and velocity.y > 0.0 and _pitch > -0.25:
+			velocity.y = minf(velocity.y, 0.0)
 		_coyote_timer = 0.0
-		_air_peak_y = global_position.y
-	elif not is_on_floor():
-		velocity.y -= Config.GRAVITY * delta
-	elif velocity.y < 0.0:
-		velocity.y = -0.1
-
-	move_and_slide()
-
-
-func _update_fall_damage() -> void:
-	var on_floor_now: bool = is_on_floor()
-	if not on_floor_now:
-		if _was_on_floor:
+	else:
+		velocity.x = lerpf(velocity.x, wish_dir.x * speed, delta * (11.0 if is_on_floor() else 4.5))
+		velocity.z = lerpf(velocity.z, wish_dir.z * speed, delta * (11.0 if is_on_floor() else 4.5))
+		if is_on_floor():
+			_coyote_timer = 0.12
+			if not _was_on_floor:
+				var fall_m := _air_peak_y - global_position.y
+				if fall_m > 4.0 and water_depth < 0.5:
+					take_damage((fall_m - 4.0) * 6.0, global_position, false)
 			_air_peak_y = global_position.y
 		else:
+			_coyote_timer = maxf(0.0, _coyote_timer - delta)
 			_air_peak_y = maxf(_air_peak_y, global_position.y)
-	elif not _was_on_floor:
-		var fall_distance: float = _air_peak_y - global_position.y
-		if fall_distance > Config.FALL_SAFE_HEIGHT:
-			var damage: float = (fall_distance - Config.FALL_SAFE_HEIGHT) * Config.FALL_DAMAGE_PER_METER
-			apply_damage(damage, "fall")
-	_was_on_floor = on_floor_now
+			velocity.y -= 18.5 * delta
 
+		if _jump_buffer > 0.0:
+			_jump_buffer -= delta
+			if _coyote_timer > 0.0 and stamina >= 10.0:
+				velocity.y = 6.5 # ~1.1m jump
+				_coyote_timer = 0.0
+				_jump_buffer = 0.0
+				stamina = maxf(0.0, stamina - 10.0)
+				_stamina_regen_delay = 0.7
 
-func _update_camera_height(delta: float) -> void:
-	var target_cam_y: float = Config.CAM_HEIGHT_CROUCH if is_crouching else Config.CAM_HEIGHT_STAND
-	head.position.y = lerpf(head.position.y, target_cam_y, clampf(12.0 * delta, 0.0, 1.0))
+	_was_on_floor = is_on_floor()
+	move_and_slide()
 
+	# Keep inside 192m island bounds
+	global_position.x = clampf(global_position.x, -190.0, 190.0)
+	global_position.z = clampf(global_position.z, -190.0, 190.0)
 
-func _apply_capsule_height(height_val: float) -> void:
-	var cap: CapsuleShape3D = collision_shape.shape as CapsuleShape3D
-	if cap != null:
-		cap.radius = BODY_RADIUS
-		cap.height = height_val
-		collision_shape.position.y = height_val * 0.5
+	# Footsteps
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if (is_on_floor() or wading) and horiz_speed > 0.6:
+		_step_dist += horiz_speed * delta
+		if _step_dist >= (1.55 if not is_crouching else 1.2):
+			_step_dist = 0.0
+			if audio_mgr:
+				audio_mgr.play_footstep(wading or swimming)
 
+	# Bush stealth check
+	var bush_now := false
+	if is_crouching and world_mgr and world_mgr.has_method("is_in_bush"):
+		bush_now = world_mgr.is_in_bush(global_position)
+	if bush_now != stealth_in_bush:
+		stealth_in_bush = bush_now
+		EventBus.stealth_changed.emit(stealth_in_bush, 0.0, 0.0)
 
-func _setup_blob_shadow() -> void:
-	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
-	var center: Vector2 = Vector2(31.5, 31.5)
-	for y in range(64):
-		for x in range(64):
-			var dist: float = Vector2(float(x), float(y)).distance_to(center) / 31.5
-			var alpha: float = clampf(1.0 - dist, 0.0, 1.0)
-			alpha = alpha * alpha * 0.48
-			img.set_pixel(x, y, Color(0.02, 0.02, 0.03, alpha))
-	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	# Viewmodel bob & motion
+	viewmodel.update_motion(delta, horiz_speed, is_ads, _reloading)
 
-	_blob_mat = StandardMaterial3D.new()
-	_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_blob_mat.no_depth_test = false
-	_blob_mat.albedo_texture = tex
-
-	blob_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	blob_shadow.material_override = _blob_mat
-
-
-func _on_graphics_tier_changed(_tier: String, _is_auto: bool, preset: Dictionary) -> void:
-	_blob_shadow_enabled = bool(preset.get("blob_shadow", true))
-	if not _blob_shadow_enabled:
-		blob_shadow.visible = false
-
-
-func _update_blob_shadow() -> void:
-	if not _blob_shadow_enabled:
-		blob_shadow.visible = false
-		return
-	shadow_ray.force_raycast_update()
-	if shadow_ray.is_colliding():
-		var hit_pos: Vector3 = shadow_ray.get_collision_point()
-		var dist: float = maxf(0.0, global_position.y - hit_pos.y)
-		blob_shadow.visible = true
-		blob_shadow.global_position = Vector3(global_position.x, hit_pos.y + 0.025, global_position.z)
-		var s: float = clampf(1.0 - dist * 0.08, 0.45, 1.0)
-		blob_shadow.scale = Vector3(s, 1.0, s)
-		if _blob_mat != null:
-			_blob_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(1.0 - dist * 0.12, 0.25, 1.0))
+func _process_survival(delta: float) -> void:
+	if _stamina_regen_delay > 0.0:
+		_stamina_regen_delay -= delta
 	else:
-		blob_shadow.visible = false
+		stamina = minf(max_stamina, stamina + 16.0 * delta)
 
+	# Underwater oxygen check
+	var head_y := head.global_position.y
+	if head_y < -1.85 and world_mgr and world_mgr.get_water_depth(global_position.x, global_position.z) > 0.4:
+		oxygen = maxf(0.0, oxygen - delta)
+		if oxygen <= 0.0:
+			take_damage(10.0 * delta, global_position, false)
+	else:
+		oxygen = minf(max_oxygen, oxygen + delta * 6.0)
 
-func set_spawn_position(pos: Vector3) -> void:
-	_spawn_position = pos
-	global_position = pos
-	_air_peak_y = pos.y
+	# Campfire audio proximity
+	if audio_mgr and world_mgr:
+		var dist_camp := global_position.distance_to(world_mgr.CAMPFIRE_POS)
+		audio_mgr.near_campfire = clampf(1.0 - (dist_camp / 18.0), 0.0, 1.0)
 
+	# Bleeding tick
+	if bleeding:
+		_bleed_tick += delta
+		if _bleed_tick >= 1.2:
+			_bleed_tick = 0.0
+			hp = maxf(0.0, hp - 2.0)
+			if hp <= 0.0:
+				_die()
 
-func _update_footsteps(delta: float) -> void:
-	if not is_on_floor():
+func _process_weapons(delta: float) -> void:
+	if _fire_cd > 0.0:
+		_fire_cd -= delta
+	if _reloading:
+		_reload_timer -= delta
+		if _reload_timer <= 0.0:
+			_finish_reload()
 		return
-	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
-	if horiz_speed < 0.75:
-		_step_distance_accum = 0.0
+
+	var w: Dictionary = WEAPONS[weapon_idx]
+	if w["id"] == "bow":
+		if fire_held and (mag_ammo["bow"] > 0 or reserve_ammo["bow"] > 0):
+			_bow_drawing = true
+			_bow_charge = minf(1.0, _bow_charge + delta * 1.45)
+			viewmodel.set_bow_draw(_bow_charge)
+		elif _bow_drawing and not fire_held:
+			_bow_drawing = false
+			viewmodel.set_bow_draw(0.0)
+			if _fire_cd <= 0.0:
+				_fire_current_weapon()
+	elif fire_held and _fire_cd <= 0.0:
+		_fire_current_weapon()
+		if not (w["auto"] and rifle_auto):
+			fire_held = false
+
+func set_fire_pressed(pressed: bool) -> void:
+	if in_vehicle or _ui_blocked or not alive:
+		fire_held = false
 		return
-	var stride: float = 1.65
-	if is_crouching:
-		stride = 1.15
-	elif is_sprinting:
-		stride = 2.05
-	_step_distance_accum += horiz_speed * delta
-	if _step_distance_accum >= stride:
-		_step_distance_accum -= stride
-		EventBus.player_footstep.emit(_step_index, is_sprinting, is_crouching)
-		_step_index = (_step_index + 1) % 4
+	fire_held = pressed
 
+func select_weapon(idx: int) -> void:
+	if idx < 0 or idx >= WEAPONS.size():
+		return
+	if _reloading:
+		_reloading = false
+	weapon_idx = idx
+	_bow_drawing = false
+	_bow_charge = 0.0
+	viewmodel.set_bow_draw(0.0)
+	viewmodel.set_weapon(weapon_idx)
+	_emit_weapon()
+	if audio_mgr:
+		audio_mgr.play_ui_beep(520.0 + float(idx) * 80.0)
 
-func _respawn_demo() -> void:
+func cycle_weapon() -> void:
+	select_weapon((weapon_idx + 1) % WEAPONS.size())
+
+func toggle_fire_mode() -> void:
+	if WEAPONS[weapon_idx]["id"] == "rifle":
+		rifle_auto = not rifle_auto
+		var txt := "อัตโนมัติ (AUTO)" if rifle_auto else "ยิงทีละนัด (SEMI)"
+		EventBus.fire_mode_changed.emit(txt)
+		EventBus.toast_message.emit("โหมดยิงไรเฟิล: " + txt, Color(0.75, 0.9, 1.0))
+
+func start_reload() -> void:
+	var wid: String = WEAPONS[weapon_idx]["id"]
+	if wid == "spear" or _reloading:
+		return
+	var cap := int(WEAPONS[weapon_idx]["mag_size"])
+	if mag_ammo.get(wid, 0) >= cap or reserve_ammo.get(wid, 0) <= 0:
+		return
+	_reloading = true
+	_reload_timer = 1.25 if wid != "bow" else 0.45
+	viewmodel.trigger_reload_anim()
+	if audio_mgr:
+		audio_mgr.play_ui_beep(340.0)
+
+func _finish_reload() -> void:
+	_reloading = false
+	var wid: String = WEAPONS[weapon_idx]["id"]
+	var cap := int(WEAPONS[weapon_idx]["mag_size"])
+	var need := cap - int(mag_ammo.get(wid, 0))
+	var avail := int(reserve_ammo.get(wid, 0))
+	var take := mini(need, avail)
+	mag_ammo[wid] = int(mag_ammo.get(wid, 0)) + take
+	reserve_ammo[wid] = avail - take
+	_emit_weapon()
+
+func _fire_current_weapon() -> void:
+	var w: Dictionary = WEAPONS[weapon_idx]
+	var wid: String = w["id"]
+	_fire_cd = float(w["rate"])
+
+	if wid != "spear":
+		if int(mag_ammo.get(wid, 0)) <= 0:
+			if int(reserve_ammo.get(wid, 0)) > 0:
+				start_reload()
+			else:
+				EventBus.toast_message.emit("กระสุนหมด! ลองใช้อาวุธอื่นหรือคราฟเพิ่ม", Color(1.0, 0.5, 0.3))
+			return
+		mag_ammo[wid] = int(mag_ammo[wid]) - 1
+		if wid == "bow" and reserve_ammo["bow"] > 0:
+			# Auto nock next arrow
+			mag_ammo["bow"] = 1
+			reserve_ammo["bow"] -= 1
+
+	if audio_mgr:
+		audio_mgr.play_gunshot(wid)
+	viewmodel.kick(0.09 if wid == "shotgun" else 0.05)
+
+	if wid == "pistol" or wid == "rifle" or wid == "shotgun":
+		PoolManager.spawn_muzzle_flash(viewmodel.get_muzzle_world_pos())
+
+	# Alert enemies within weapon noise radius
+	_broadcast_sound(global_position, float(w["noise"]))
+
+	# Raycast hit detection
+	var pellets := 8 if wid == "shotgun" else 1
+	var spread := 0.065 if wid == "shotgun" else (0.008 if is_ads else 0.024)
+	if wid == "spear":
+		spread = 0.0
+	var dmg := float(w["dmg"])
+	if wid == "bow":
+		dmg = lerpf(42.0, 88.0, _bow_charge)
+
+	var space := get_world_3d().direct_space_state
+	var origin := camera.global_position
+	var base_dir := -camera.global_transform.basis.z
+	var cam_right := camera.global_transform.basis.x
+	var cam_up := camera.global_transform.basis.y
+
+	for _p in pellets:
+		var dir := (base_dir + cam_right * randf_range(-spread, spread) + cam_up * randf_range(-spread, spread)).normalized()
+		var end_pos := origin + dir * float(w["range"])
+		var query := PhysicsRayQueryParameters3D.create(origin, end_pos)
+		query.exclude = [get_rid()]
+		var res := space.intersect_ray(query)
+		var hit_point := end_pos
+		if not res.is_empty():
+			hit_point = res["position"]
+			var col = res["collider"]
+			var nrm: Vector3 = res["normal"]
+			if col and is_instance_valid(col):
+				if col.is_in_group("shootable_barrel") and world_mgr:
+					world_mgr.explode_barrel(col, fire_mgr)
+				elif col.is_in_group("alarm_panel") and world_mgr:
+					world_mgr.break_alarm_panel()
+				elif col.is_in_group("damageable") and col.has_method("take_damage"):
+					var is_head := false
+					if col.has_method("is_head_hit"):
+						is_head = col.is_head_hit(hit_point)
+					var dealt := dmg * (2.0 if is_head else 1.0)
+					# Stealth back-takedown bonus with spear!
+					if wid == "spear" and col.is_in_group("enemy") and col.has_method("can_takedown") and col.can_takedown(global_position):
+						dealt = 999.0
+						mastery["takedowns"] += 1
+						EventBus.toast_message.emit("สังหารเงียบ! (Takedown)", Color(0.45, 0.95, 1.0))
+					var killed: bool = col.take_damage(dealt, global_position, is_head)
+					PoolManager.spawn_blood(hit_point, nrm, 6 if killed else 4)
+					EventBus.hitmarker.emit(killed, is_head)
+					if audio_mgr:
+						audio_mgr.play_hitmarker(killed)
+					if killed:
+						if col.is_in_group("enemy"):
+							mastery["kills"] += 1
+							mastery["reputation"] += 35
+						elif col.is_in_group("wildlife"):
+							mastery["hunts"] += 1
+							mastery["reputation"] += 15
+						if is_head:
+							mastery["headshots"] += 1
+						EventBus.mastery_changed.emit(mastery)
+				else:
+					PoolManager.spawn_impact_puff(hit_point, nrm, 3)
+
+		if wid != "spear":
+			PoolManager.spawn_tracer(viewmodel.get_muzzle_world_pos(), hit_point)
+
+	_emit_weapon()
+
+func throw_rock() -> void:
+	if in_vehicle or _ui_blocked or not alive:
+		return
+	var origin := camera.global_position
+	var dir := -camera.global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 18.0)
+	query.exclude = [get_rid()]
+	var res := space.intersect_ray(query)
+	var land_pos := origin + dir * 12.0
+	if not res.is_empty():
+		land_pos = res["position"]
+	elif world_mgr:
+		land_pos.y = world_mgr.get_height_at(land_pos.x, land_pos.z)
+	PoolManager.spawn_impact_puff(land_pos, Vector3.UP, 3)
+	if audio_mgr:
+		audio_mgr.play_footstep(false)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.has_method("investigate_distraction"):
+			if e.global_position.distance_to(land_pos) <= 16.0:
+				e.investigate_distraction(land_pos)
+	EventBus.toast_message.emit("ปาหินล่อความสนใจ!", Color(0.85, 0.85, 0.7))
+
+func throw_molotov() -> void:
+	if in_vehicle or _ui_blocked or not alive:
+		return
+	if int(inventory["molotovs"]) <= 0:
+		EventBus.toast_message.emit("ขวดน้ำมันหมด! คราฟเพิ่มในวงล้ออาวุธ", Color(1.0, 0.6, 0.25))
+		return
+	inventory["molotovs"] -= 1
+	EventBus.inventory_changed.emit(inventory)
+	var origin := camera.global_position
+	var dir := -camera.global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 20.0)
+	query.exclude = [get_rid()]
+	var res := space.intersect_ray(query)
+	var land_pos := origin + dir * 13.0
+	if not res.is_empty():
+		land_pos = res["position"]
+	elif world_mgr:
+		land_pos.y = world_mgr.get_height_at(land_pos.x, land_pos.z)
+	if fire_mgr and fire_mgr.has_method("ignite_at"):
+		fire_mgr.ignite_at(land_pos, 3.8)
+	if audio_mgr:
+		audio_mgr.play_explosion()
+	PoolManager.spawn_impact_puff(land_pos, Vector3.UP, 5)
+	EventBus.toast_message.emit("ปาขวดเพลิง! ไฟกำลังลาม", Color(1.0, 0.45, 0.15))
+
+func use_heal() -> void:
+	if not alive or _ui_blocked:
+		return
+	if int(inventory["medkits"]) > 0 and (hp < max_hp or bleeding):
+		inventory["medkits"] -= 1
+		hp = minf(max_hp, hp + 45.0)
+		bleeding = false
+		EventBus.inventory_changed.emit(inventory)
+		_emit_stats()
+		if audio_mgr:
+			audio_mgr.play_ui_beep(820.0)
+		EventBus.toast_message.emit("ฉีดยาฟื้นฟู (+45 HP, หยุดเลือด)", Color(0.35, 1.0, 0.55))
+	elif int(inventory["cooked_meat"]) > 0 and hp < max_hp:
+		inventory["cooked_meat"] -= 1
+		hp = minf(max_hp, hp + 35.0)
+		EventBus.inventory_changed.emit(inventory)
+		_emit_stats()
+		EventBus.toast_message.emit("กินเนื้อย่าง (+35 HP)", Color(0.6, 1.0, 0.5))
+	else:
+		EventBus.toast_message.emit("ไม่มียา/เนื้อย่าง หรือ HP เต็มแล้ว", Color(0.85, 0.85, 0.85))
+
+func craft_item(recipe: String) -> void:
+	match recipe:
+		"arrows":
+			if inventory["scrap"] >= 2:
+				inventory["scrap"] -= 2
+				reserve_ammo["bow"] += 6
+				EventBus.toast_message.emit("คราฟลูกธนู +6 สำเร็จ", Color(0.45, 0.95, 0.6))
+		"medkit":
+			if inventory["scrap"] >= 3 and inventory["hide"] >= 1:
+				inventory["scrap"] -= 3
+				inventory["hide"] -= 1
+				inventory["medkits"] += 1
+				EventBus.toast_message.emit("คราฟยาฉีดฟื้นฟู +1 สำเร็จ", Color(0.45, 0.95, 0.6))
+		"molotov":
+			if inventory["scrap"] >= 3:
+				inventory["scrap"] -= 3
+				inventory["molotovs"] += 1
+				EventBus.toast_message.emit("คราฟขวดเพลิง +1 สำเร็จ", Color(1.0, 0.6, 0.25))
+		"cook_meat":
+			if inventory["raw_meat"] >= 1:
+				inventory["raw_meat"] -= 1
+				inventory["cooked_meat"] += 1
+				EventBus.toast_message.emit("ย่างเนื้อสำเร็จ (+1 เนื้อย่าง)", Color(1.0, 0.78, 0.35))
+		"armor":
+			if not inventory["leather_armor"] and inventory["hide"] >= 3:
+				inventory["hide"] -= 3
+				inventory["leather_armor"] = true
+				EventBus.toast_message.emit("สร้างเกราะหนังสำเร็จ! (ลดดาเมจ 25%)", Color(0.4, 0.85, 1.0))
+		"pouch":
+			if not inventory["ammo_pouch"] and inventory["hide"] >= 2 and inventory["scrap"] >= 4:
+				inventory["hide"] -= 2
+				inventory["scrap"] -= 4
+				inventory["ammo_pouch"] = true
+				reserve_ammo["pistol"] += 24
+				reserve_ammo["rifle"] += 45
+				reserve_ammo["shotgun"] += 12
+				EventBus.toast_message.emit("สร้างซองกระสุนใหญ่สำเร็จ! (กระสุนเพิ่ม +50%)", Color(0.4, 0.85, 1.0))
+	EventBus.inventory_changed.emit(inventory)
+	_emit_weapon()
+	_emit_stats()
+
+func _broadcast_sound(pos: Vector3, radius: float) -> void:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.has_method("hear_sound"):
+			if e.global_position.distance_to(pos) <= radius:
+				e.hear_sound(pos)
+
+func _update_interaction_scan() -> void:
+	var origin := camera.global_position
+	var dir := -camera.global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 3.8)
+	query.exclude = [get_rid()]
+	var res := space.intersect_ray(query)
+	var target: Node = null
+	var prompt := ""
+	if not res.is_empty():
+		var col = res["collider"]
+		if col and col.has_meta("interact_type") and str(col.get_meta("interact_type")) != "":
+			target = col
+			prompt = str(col.get_meta("interact_prompt", "กดโต้ตอบ"))
+	if target != _current_interact_target:
+		_current_interact_target = target
+		EventBus.interact_prompt_changed.emit(prompt)
+
+func trigger_interact() -> void:
+	if in_vehicle and is_instance_valid(current_vehicle):
+		current_vehicle.exit_vehicle(self)
+		return
+	if not is_instance_valid(_current_interact_target):
+		return
+	var itype := str(_current_interact_target.get_meta("interact_type", ""))
+	match itype:
+		"campfire":
+			hp = max_hp
+			stamina = max_stamina
+			bleeding = false
+			if inventory["raw_meat"] > 0:
+				inventory["cooked_meat"] += inventory["raw_meat"]
+				inventory["raw_meat"] = 0
+			if world_mgr:
+				world_mgr.day_time_hours = fmod(world_mgr.day_time_hours + 2.0, 24.0)
+			EventBus.inventory_changed.emit(inventory)
+			_emit_stats()
+			_save_now()
+			EventBus.toast_message.emit("พักผ่อนข้างกองไฟ: เลือดเต็ม + ย่างเนื้อ + เซฟเกมแล้ว!", Color(1.0, 0.75, 0.35))
+		"radio_tower":
+			if world_mgr and not world_mgr.radio_unlocked:
+				world_mgr.radio_unlocked = true
+				mastery["reputation"] += 100
+				EventBus.radio_tower_unlocked.emit(true)
+				EventBus.mastery_changed.emit(mastery)
+				_save_now()
+				EventBus.toast_message.emit("เปิดเสาสัญญาณสำเร็จ! ปลดล็อกแผนที่ (+100 ชื่อเสียง)", Color(0.35, 0.9, 1.0))
+			else:
+				EventBus.toast_message.emit("เสาสัญญาณเปิดใช้งานแล้ว", Color(0.7, 0.9, 1.0))
+		"alarm_panel":
+			if world_mgr:
+				world_mgr.break_alarm_panel()
+		"flagpole":
+			if world_mgr and world_mgr.capture_outpost():
+				mastery["outposts"] += 1
+				mastery["reputation"] += 250
+				inventory["scrap"] += 10
+				inventory["medkits"] += 2
+				EventBus.mastery_changed.emit(mastery)
+				EventBus.inventory_changed.emit(inventory)
+				_save_now()
+		"loot_crate":
+			_current_interact_target.set_meta("interact_type", "")
+			_current_interact_target.set_meta("interact_prompt", "")
+			_current_interact_target.visible = false
+			for ch in _current_interact_target.get_children():
+				if ch is CollisionShape3D:
+					ch.disabled = true
+			inventory["scrap"] += 6
+			inventory["medkits"] += 1
+			inventory["molotovs"] += 1
+			reserve_ammo["pistol"] += 12
+			reserve_ammo["rifle"] += 20
+			reserve_ammo["shotgun"] += 6
+			reserve_ammo["bow"] += 4
+			EventBus.inventory_changed.emit(inventory)
+			_emit_weapon()
+			EventBus.toast_message.emit("เก็บเสบียง: +6 เศษเหล็ก, กระสุน, ยา, ขวดเพลิง!", Color(0.45, 1.0, 0.55))
+		"vehicle":
+			if _current_interact_target.has_method("enter_vehicle"):
+				_current_interact_target.enter_vehicle(self)
+		"tame_wolf":
+			if inventory["raw_meat"] > 0 and _current_interact_target.has_method("tame_by_player"):
+				inventory["raw_meat"] -= 1
+				_current_interact_target.tame_by_player(self)
+				EventBus.inventory_changed.emit(inventory)
+			else:
+				EventBus.toast_message.emit("ต้องใช้ 'เนื้อดิบ' เพื่อเลี้ยงหมาป่า!", Color(1.0, 0.7, 0.3))
+
+func take_damage(amount: float, _from_pos: Vector3, allow_bleed: bool = true) -> bool:
+	if not alive:
+		return false
+	var mult := 0.75 if inventory["leather_armor"] else 1.0
+	var dmg := amount * mult
+	hp = maxf(0.0, hp - dmg)
+	if allow_bleed and dmg >= 14.0 and randf() < 0.30:
+		bleeding = true
+	_emit_stats()
+	if hp <= 0.0:
+		_die()
+		return true
+	return false
+
+func apply_burn_damage(amount: float) -> void:
+	take_damage(amount, global_position, false)
+
+func _die() -> void:
+	if not alive:
+		return
+	alive = false
+	fire_held = false
+	if in_vehicle and is_instance_valid(current_vehicle):
+		current_vehicle.exit_vehicle(self)
+	EventBus.player_died.emit()
+
+func respawn() -> void:
+	alive = true
 	hp = max_hp
 	stamina = max_stamina
+	oxygen = max_oxygen
+	bleeding = false
+	var wy := world_mgr.get_height_at(4.0, 4.0) if world_mgr else 1.0
+	global_position = Vector3(4.0, wy + 1.0, 4.0)
 	velocity = Vector3.ZERO
-	global_position = _spawn_position
-	_air_peak_y = _spawn_position.y
-	EventBus.player_hp_changed.emit(hp, max_hp)
-	EventBus.player_stamina_changed.emit(stamina, max_stamina)
+	_emit_stats()
+	EventBus.player_respawned.emit()
+	EventBus.toast_message.emit("ฟื้นคืนชีพที่แคมป์กองไฟ!", Color(0.5, 0.9, 1.0))
+
+func grant_kill_loot(scrap_amt: int, meat_amt: int, hide_amt: int) -> void:
+	inventory["scrap"] += scrap_amt
+	inventory["raw_meat"] += meat_amt
+	inventory["hide"] += hide_amt
+	if scrap_amt > 0:
+		reserve_ammo["rifle"] += 6
+		reserve_ammo["pistol"] += 4
+	EventBus.inventory_changed.emit(inventory)
+	_emit_weapon()
+
+func _update_blob_shadow() -> void:
+	if not blob_shadow or not world_mgr:
+		return
+	var gy: float = world_mgr.get_height_at(global_position.x, global_position.z)
+	blob_shadow.global_position = Vector3(global_position.x, gy + 0.05, global_position.z)
+	blob_shadow.global_rotation = Vector3.ZERO
+
+func _emit_stats() -> void:
+	EventBus.player_stats_changed.emit({
+		"hp": hp, "max_hp": max_hp,
+		"stamina": stamina, "max_stamina": max_stamina,
+		"oxygen": oxygen, "max_oxygen": max_oxygen,
+		"bleeding": bleeding, "crouching": is_crouching,
+		"armor": inventory["leather_armor"]
+	})
+
+func _emit_weapon() -> void:
+	var w: Dictionary = WEAPONS[weapon_idx]
+	var wid: String = w["id"]
+	EventBus.weapon_changed.emit({
+		"idx": weapon_idx,
+		"id": wid,
+		"name": w["name"],
+		"mag": int(mag_ammo.get(wid, 0)),
+		"reserve": int(reserve_ammo.get(wid, 0)),
+		"auto_mode": ("AUTO" if rifle_auto else "SEMI") if wid == "rifle" else ""
+	})
+
+func _save_now() -> void:
+	SaveSystem.save_game({
+		"pos": [global_position.x, global_position.y, global_position.z],
+		"hp": hp,
+		"mag_ammo": mag_ammo,
+		"reserve_ammo": reserve_ammo,
+		"inventory": inventory,
+		"mastery": mastery,
+		"radio_unlocked": world_mgr.radio_unlocked if world_mgr else false,
+		"outpost_captured": world_mgr.outpost_captured if world_mgr else false,
+		"alarm_broken": world_mgr.alarm_broken if world_mgr else false,
+		"day_time": world_mgr.day_time_hours if world_mgr else 8.0
+	})
+
+func apply_saved_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	var pos_arr: Array = data.get("pos", [])
+	if pos_arr.size() == 3:
+		global_position = Vector3(float(pos_arr[0]), float(pos_arr[1]) + 0.5, float(pos_arr[2]))
+	hp = float(data.get("hp", 100.0))
+	if data.has("inventory"):
+		for k in data["inventory"]:
+			inventory[k] = data["inventory"][k]
+	if data.has("mag_ammo"):
+		for k in data["mag_ammo"]:
+			mag_ammo[k] = int(data["mag_ammo"][k])
+	if data.has("reserve_ammo"):
+		for k in data["reserve_ammo"]:
+			reserve_ammo[k] = int(data["reserve_ammo"][k])
+	if data.has("mastery"):
+		for k in data["mastery"]:
+			mastery[k] = int(data["mastery"][k])
+	_emit_all_ui()

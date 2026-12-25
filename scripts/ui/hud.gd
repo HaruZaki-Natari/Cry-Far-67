@@ -1,151 +1,205 @@
 extends CanvasLayer
-class_name HudController
 
-@onready var safe_margin: MarginContainer = $SafeMargin
-@onready var touch_controls: TouchControls = $SafeMargin/TouchControls
-@onready var hp_bar: ProgressBar = $SafeMargin/RootLayout/TopRow/StatusBox/HpBar
-@onready var hp_label: Label = $SafeMargin/RootLayout/TopRow/StatusBox/HpLabel
-@onready var stamina_bar: ProgressBar = $SafeMargin/RootLayout/TopRow/StatusBox/StaminaBar
-@onready var stamina_label: Label = $SafeMargin/RootLayout/TopRow/StatusBox/StaminaLabel
-@onready var debug_overlay: DebugOverlay = $SafeMargin/RootLayout/TopRow/TopRightBox/DebugOverlay
-@onready var btn_settings: Button = $SafeMargin/RootLayout/TopRow/TopRightBox/SettingsButton
-@onready var settings_panel: SettingsPanel = $SafeMargin/SettingsPanel
-@onready var toast_label: Label = $SafeMargin/ToastLabel
-@onready var damage_flash: ColorRect = $DamageFlash
+var player_ref: Node = null
+var world_mgr: Node = null
 
-var _flash_alpha: float = 0.0
+@onready var safe_root: Control = $SafeRoot
+@onready var hp_bar: ProgressBar = $SafeRoot/TopLeft/HPBar
+@onready var stam_bar: ProgressBar = $SafeRoot/TopLeft/StamBar
+@onready var oxy_bar: ProgressBar = $SafeRoot/TopLeft/OxyBar
+@onready var status_lbl: Label = $SafeRoot/TopLeft/StatusLabel
+@onready var time_lbl: Label = $SafeRoot/TopLeft/TimeLabel
+@onready var outpost_lbl: Label = $SafeRoot/TopCenter/OutpostLabel
+@onready var toast_lbl: Label = $SafeRoot/TopCenter/ToastLabel
+@onready var weapon_lbl: Label = $SafeRoot/RightWeapon/WeaponLabel
+@onready var interact_btn: Button = $SafeRoot/InteractButton
+@onready var hitmarker_lbl: Label = $SafeRoot/Center/Hitmarker
+@onready var stealth_lbl: Label = $SafeRoot/Center/StealthLabel
+@onready var minimap: Control = $SafeRoot/MinimapPanel/Minimap
+@onready var full_map_modal: PanelContainer = $SafeRoot/FullMapModal
+@onready var full_map_view: Control = $SafeRoot/FullMapModal/VBox/FullMapView
+@onready var craft_wheel: PanelContainer = $SafeRoot/CraftWheel
+@onready var settings_panel: PanelContainer = $SafeRoot/SettingsPanel
+@onready var touch_controls: Control = $SafeRoot/TouchControls
+@onready var death_modal: PanelContainer = $SafeRoot/DeathModal
+@onready var btn_fire_mode: Button = $SafeRoot/ActionButtons/BtnFireMode
+
 var _toast_timer: float = 0.0
-var _last_window_size: Vector2i = Vector2i.ZERO
-var _last_safe_area: Rect2i = Rect2i()
-var _last_orientation: int = -1
-
+var _hit_timer: float = 0.0
 
 func _ready() -> void:
-	EventBus.player_hp_changed.connect(_on_hp_changed)
-	EventBus.player_stamina_changed.connect(_on_stamina_changed)
-	EventBus.player_damaged.connect(_on_player_damaged)
-	EventBus.graphics_tier_changed.connect(_on_graphics_tier_changed)
-	EventBus.orientation_changed.connect(_on_orientation_changed)
-	btn_settings.pressed.connect(_on_settings_pressed)
-
-	get_viewport().size_changed.connect(_on_viewport_or_window_resized)
-	if get_window() != null:
-		get_window().size_changed.connect(_on_viewport_or_window_resized)
-
-	touch_controls.blocking_overlay = settings_panel
-	touch_controls.interactive_hud_rects = [btn_settings, debug_overlay]
-	toast_label.visible = false
 	_apply_safe_area()
+	get_viewport().size_changed.connect(_apply_safe_area)
+	if get_window():
+		get_window().size_changed.connect(_apply_safe_area)
 
+	EventBus.player_stats_changed.connect(_on_stats_changed)
+	EventBus.weapon_changed.connect(_on_weapon_changed)
+	EventBus.hitmarker.connect(_on_hitmarker)
+	EventBus.stealth_changed.connect(_on_stealth_changed)
+	EventBus.outpost_status_changed.connect(_on_outpost_changed)
+	EventBus.time_updated.connect(_on_time_updated)
+	EventBus.interact_prompt_changed.connect(_on_interact_changed)
+	EventBus.toast_message.connect(_on_toast)
+	EventBus.map_toggled.connect(func(o): full_map_modal.visible = o)
+	EventBus.player_died.connect(func(): death_modal.visible = true)
+	EventBus.player_respawned.connect(func(): death_modal.visible = false)
 
-func bind_player(player_node: PlayerController) -> void:
-	touch_controls.player = player_node
-	_on_hp_changed(player_node.hp, player_node.max_hp)
-	_on_stamina_changed(player_node.stamina, player_node.max_stamina)
+	_wire_buttons()
+	interact_btn.visible = false
+	full_map_modal.visible = false
+	death_modal.visible = false
+	toast_lbl.text = ""
+	hitmarker_lbl.visible = false
+	stealth_lbl.visible = false
 
+func bind(player: Node, world: Node) -> void:
+	player_ref = player
+	world_mgr = world
+	touch_controls.set("player_ref", player)
+	minimap.set("player_ref", player)
+	minimap.set("world_mgr", world)
+	full_map_view.set("player_ref", player)
+	full_map_view.set("world_mgr", world)
+	full_map_view.set("full_map_mode", true)
+	craft_wheel.set("player_ref", player)
+
+func _apply_safe_area() -> void:
+	if not safe_root:
+		return
+	var win_size := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	var vp_size := get_viewport().get_visible_rect().size
+	var sx := vp_size.x / maxf(1.0, float(win_size.x))
+	var sy := vp_size.y / maxf(1.0, float(win_size.y))
+	var pad_l := maxf(16.0, float(safe.position.x) * sx)
+	var pad_t := maxf(14.0, float(safe.position.y) * sy)
+	var pad_r := maxf(16.0, float(win_size.x - safe.end.x) * sx)
+	var pad_b := maxf(14.0, float(win_size.y - safe.end.y) * sy)
+	safe_root.offset_left = pad_l
+	safe_root.offset_top = pad_t
+	safe_root.offset_right = -pad_r
+	safe_root.offset_bottom = -pad_b
 
 func _process(delta: float) -> void:
-	var win_size: Vector2i = DisplayServer.window_get_size()
-	var safe_area: Rect2i = DisplayServer.get_display_safe_area()
-	var orient: int = DisplayServer.screen_get_orientation()
-	if win_size != _last_window_size or safe_area != _last_safe_area or orient != _last_orientation:
-		_on_screen_geometry_changed()
-
-	if _flash_alpha > 0.0:
-		_flash_alpha = maxf(0.0, _flash_alpha - delta * 1.8)
-		damage_flash.color = Color(0.85, 0.08, 0.08, _flash_alpha)
-
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
-			toast_label.visible = false
+			toast_lbl.text = ""
+	if _hit_timer > 0.0:
+		_hit_timer -= delta
+		if _hit_timer <= 0.0:
+			hitmarker_lbl.visible = false
 
-
-func _on_viewport_or_window_resized() -> void:
-	_on_screen_geometry_changed()
-
-
-func _on_orientation_changed(_mode: int) -> void:
-	call_deferred("_on_screen_geometry_changed")
-
-
-func _on_screen_geometry_changed() -> void:
-	_apply_safe_area()
-	touch_controls.reset_joystick()
-
-
-func _on_graphics_tier_changed(tier: String, is_auto: bool, _preset: Dictionary) -> void:
-	if is_auto:
-		toast_label.text = "ปรับกราฟิกเป็น: %s (อัตโนมัติ)" % Config.get_tier_label(tier)
-		toast_label.visible = true
-		_toast_timer = 3.5
-
-
-func _on_settings_pressed() -> void:
-	if settings_panel.visible:
-		settings_panel.close_panel()
-	else:
-		settings_panel.open_panel()
-
-
-func _apply_safe_area() -> void:
-	var win_size: Vector2i = DisplayServer.window_get_size()
-	var safe: Rect2i = DisplayServer.get_display_safe_area()
-	_last_window_size = win_size
-	_last_safe_area = safe
-	_last_orientation = DisplayServer.screen_get_orientation()
-
-	var visible_size: Vector2 = get_viewport().get_visible_rect().size
-	if visible_size.x <= 0.0 or visible_size.y <= 0.0:
-		visible_size = Vector2(1940.0, 900.0)
-
-	var min_edge_px: float = Config.dp_to_canvas_px(Config.SAFE_MARGIN_MIN_DP)
-	var btn_min_px: float = Config.dp_to_canvas_px(Config.BUTTON_MIN_DP)
-	btn_settings.custom_minimum_size = Vector2(btn_min_px, btn_min_px)
-
-	var left_m: float = min_edge_px
-	var top_m: float = min_edge_px
-	var right_m: float = min_edge_px
-	var bottom_m: float = min_edge_px
-
-	if win_size.x > 0 and win_size.y > 0 and safe.size.x > 0 and safe.size.y > 0:
-		var scale_x: float = visible_size.x / float(win_size.x)
-		var scale_y: float = visible_size.y / float(win_size.y)
-		left_m = maxf(min_edge_px, float(safe.position.x) * scale_x + 8.0)
-		top_m = maxf(min_edge_px, float(safe.position.y) * scale_y + 8.0)
-		right_m = maxf(min_edge_px, float(win_size.x - (safe.position.x + safe.size.x)) * scale_x + 8.0)
-		bottom_m = maxf(min_edge_px, float(win_size.y - (safe.position.y + safe.size.y)) * scale_y + 8.0)
-
-	safe_margin.add_theme_constant_override("margin_left", int(round(left_m)))
-	safe_margin.add_theme_constant_override("margin_top", int(round(top_m)))
-	safe_margin.add_theme_constant_override("margin_right", int(round(right_m)))
-	safe_margin.add_theme_constant_override("margin_bottom", int(round(bottom_m)))
-
-	var safe_rect := Rect2(
-		Vector2(left_m, top_m),
-		Vector2(maxf(200.0, visible_size.x - left_m - right_m), maxf(150.0, visible_size.y - top_m - bottom_m))
+func _wire_buttons() -> void:
+	$SafeRoot/TopRight/BtnSettings.pressed.connect(func(): EventBus.settings_toggled.emit(not settings_panel.visible))
+	$SafeRoot/FullMapModal/VBox/Header/BtnCloseMap.pressed.connect(func(): EventBus.map_toggled.emit(false))
+	$SafeRoot/DeathModal/VBox/BtnRespawn.pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.respawn()
 	)
-	touch_controls.set_safe_rect_canvas(safe_rect)
+	interact_btn.pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.trigger_interact()
+	)
 
-	if is_instance_valid(settings_panel):
-		settings_panel.custom_minimum_size = Vector2(
-			minf(860.0, safe_rect.size.x * 0.84),
-			minf(680.0, safe_rect.size.y * 0.86)
-		)
+	var act := $SafeRoot/ActionButtons
+	var btn_fire: Button = act.get_node("BtnFire")
+	btn_fire.button_down.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.set_fire_pressed(true)
+	)
+	btn_fire.button_up.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.set_fire_pressed(false)
+	)
+	act.get_node("BtnADS").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.toggle_ads()
+	)
+	act.get_node("BtnReload").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.start_reload()
+	)
+	act.get_node("BtnJump").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.request_jump()
+	)
+	act.get_node("BtnCrouch").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.toggle_crouch()
+	)
+	var btn_sprint: Button = act.get_node("BtnSprint")
+	btn_sprint.button_down.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.set_sprint(true)
+	)
+	btn_sprint.button_up.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.set_sprint(false)
+	)
+	act.get_node("BtnWheel").pressed.connect(func(): EventBus.wheel_toggled.emit(not craft_wheel.visible))
+	act.get_node("BtnRock").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.throw_rock()
+	)
+	act.get_node("BtnHeal").pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.use_heal()
+	)
+	btn_fire_mode.pressed.connect(func():
+		if is_instance_valid(player_ref):
+			player_ref.toggle_fire_mode()
+	)
 
+func _on_stats_changed(s: Dictionary) -> void:
+	hp_bar.value = float(s["hp"])
+	stam_bar.value = float(s["stamina"])
+	oxy_bar.value = float(s["oxygen"])
+	oxy_bar.visible = float(s["oxygen"]) < float(s["max_oxygen"]) - 0.5
+	var tags: Array[String] = []
+	if bool(s["armor"]):
+		tags.append("เกราะหนัง -25%")
+	if bool(s["bleeding"]):
+		tags.append("เลือดออก!")
+	if bool(s["crouching"]):
+		tags.append("ย่อง")
+	status_lbl.text = " | ".join(tags)
 
-func _on_hp_changed(current_hp: float, max_hp: float) -> void:
-	hp_bar.max_value = max_hp
-	hp_bar.value = current_hp
-	hp_label.text = "พลังชีวิต %d / %d" % [int(round(current_hp)), int(round(max_hp))]
+func _on_weapon_changed(w: Dictionary) -> void:
+	var ammo_txt := "ระยะประชิด" if w["id"] == "spear" else "%d / %d" % [int(w["mag"]), int(w["reserve"])]
+	weapon_lbl.text = "%s\n%s" % [w["name"], ammo_txt]
+	btn_fire_mode.visible = (w["id"] == "rifle")
 
+func _on_hitmarker(is_kill: bool, is_head: bool) -> void:
+	hitmarker_lbl.visible = true
+	hitmarker_lbl.modulate = Color(1.0, 0.2, 0.2) if (is_kill or is_head) else Color(1.0, 1.0, 1.0)
+	_hit_timer = 0.16
 
-func _on_stamina_changed(current_stamina: float, max_stamina: float) -> void:
-	stamina_bar.max_value = max_stamina
-	stamina_bar.value = current_stamina
-	stamina_label.text = "ความอึด %d" % int(round(current_stamina))
+func _on_stealth_changed(in_bush: bool, _alert: float, _ang: float) -> void:
+	stealth_lbl.visible = in_bush
+	if in_bush:
+		stealth_lbl.text = "ซ่อนตัวในพุ่มไม้ (ศัตรูมองเห็นยาก)"
 
+func _on_outpost_changed(captured: bool, alive_g: int, alarm_on: bool, alarm_broken: bool) -> void:
+	if captured:
+		outpost_lbl.text = "ค่ายพยัคฆ์แดง: ปลดปล่อยแล้ว ✓"
+		outpost_lbl.modulate = Color(0.35, 0.95, 0.6)
+	else:
+		var alm := "ตัดสัญญาณแล้ว" if alarm_broken else ("สัญญาณเตือนดัง!" if alarm_on else "สัญญาณพร้อมทำงาน")
+		outpost_lbl.text = "ค่ายพยัคฆ์แดง: ศัตรู %d นาย | %s" % [alive_g, alm]
+		outpost_lbl.modulate = Color(1.0, 0.38, 0.32) if alarm_on else Color(1.0, 0.85, 0.45)
 
-func _on_player_damaged(_amount: float, _source_type: String) -> void:
-	_flash_alpha = 0.42
-	damage_flash.color = Color(0.85, 0.08, 0.08, _flash_alpha)
+func _on_time_updated(hr: float, phase: String) -> void:
+	var h := int(floor(hr))
+	var m := int(floor((hr - float(h)) * 60.0))
+	time_lbl.text = "%02d:%02d (%s)" % [h, m, phase]
+
+func _on_interact_changed(prompt: String) -> void:
+	interact_btn.visible = (prompt != "")
+	interact_btn.text = prompt
+
+func _on_toast(msg: String, col: Color) -> void:
+	toast_lbl.text = msg
+	toast_lbl.modulate = col
+	_toast_timer = 3.4

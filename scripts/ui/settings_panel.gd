@@ -1,185 +1,112 @@
 extends PanelContainer
-class_name SettingsPanel
-
-@onready var btn_gfx_low: Button = $Scroll/VBox/GfxRow/BtnLow
-@onready var btn_gfx_med: Button = $Scroll/VBox/GfxRow/BtnMed
-@onready var btn_gfx_high: Button = $Scroll/VBox/GfxRow/BtnHigh
-@onready var btn_gfx_auto: Button = $Scroll/VBox/GfxRow/BtnGfxAuto
-
-@onready var btn_ori_sensor: Button = $Scroll/VBox/OrientRow/BtnSensor
-@onready var btn_ori_left: Button = $Scroll/VBox/OrientRow/BtnLeft
-@onready var btn_ori_right: Button = $Scroll/VBox/OrientRow/BtnRight
-
-@onready var btn_fps_30: Button = $Scroll/VBox/FpsRow/Btn30
-@onready var btn_fps_45: Button = $Scroll/VBox/FpsRow/Btn45
-@onready var btn_fps_60: Button = $Scroll/VBox/FpsRow/Btn60
-@onready var btn_fps_auto: Button = $Scroll/VBox/FpsRow/BtnAuto
-@onready var btn_fps_uncapped: Button = $Scroll/VBox/FpsRow/BtnUncapped
-
-@onready var slider_sens: HSlider = $Scroll/VBox/SensRow/SensSlider
-@onready var label_sens_val: Label = $Scroll/VBox/SensRow/SensValLabel
-
-@onready var slider_master: HSlider = $Scroll/VBox/MasterVolRow/MasterSlider
-@onready var label_master_val: Label = $Scroll/VBox/MasterVolRow/MasterVal
-@onready var slider_music: HSlider = $Scroll/VBox/MusicVolRow/MusicSlider
-@onready var label_music_val: Label = $Scroll/VBox/MusicVolRow/MusicVal
-@onready var slider_sfx: HSlider = $Scroll/VBox/SfxVolRow/SfxSlider
-@onready var label_sfx_val: Label = $Scroll/VBox/SfxVolRow/SfxVal
-
-@onready var btn_gore: Button = $Scroll/VBox/GoreRow/BtnGore
-@onready var btn_benchmark: Button = $Scroll/VBox/ActionRow/BtnBenchmark
-@onready var btn_reset_defaults: Button = $Scroll/VBox/ActionRow/BtnResetDefaults
-@onready var btn_clear_save: Button = $Scroll/VBox/ActionRow/BtnClearSave
-@onready var btn_close: Button = $Scroll/VBox/HeaderRow/BtnClose
-@onready var status_label: Label = $Scroll/VBox/StatusLabel
-
 
 func _ready() -> void:
 	visible = false
+	_build_ui()
+	EventBus.settings_toggled.connect(func(o): visible = o)
 
-	btn_gfx_low.pressed.connect(func() -> void: _set_graphics_mode("low"))
-	btn_gfx_med.pressed.connect(func() -> void: _set_graphics_mode("medium"))
-	btn_gfx_high.pressed.connect(func() -> void: _set_graphics_mode("high"))
-	btn_gfx_auto.pressed.connect(func() -> void: _set_graphics_mode("auto"))
+func _build_ui() -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.09, 0.11, 0.95)
+	sb.corner_radius_top_left = 14; sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14; sb.corner_radius_bottom_right = 14
+	sb.content_margin_left = 18; sb.content_margin_right = 18
+	sb.content_margin_top = 14; sb.content_margin_bottom = 14
+	add_theme_stylebox_override("panel", sb)
 
-	btn_ori_sensor.pressed.connect(func() -> void: _set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE))
-	btn_ori_left.pressed.connect(func() -> void: _set_orientation(DisplayServer.SCREEN_LANDSCAPE))
-	btn_ori_right.pressed.connect(func() -> void: _set_orientation(DisplayServer.SCREEN_REVERSE_LANDSCAPE))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(560, 400)
+	add_child(scroll)
 
-	btn_fps_30.pressed.connect(func() -> void: _set_fps_mode("30"))
-	btn_fps_45.pressed.connect(func() -> void: _set_fps_mode("45"))
-	btn_fps_60.pressed.connect(func() -> void: _set_fps_mode("60"))
-	btn_fps_auto.pressed.connect(func() -> void: _set_fps_mode("auto"))
-	btn_fps_uncapped.pressed.connect(func() -> void: _set_fps_mode("uncapped"))
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 10)
+	scroll.add_child(vbox)
 
-	slider_sens.value_changed.connect(_on_sens_changed)
-	slider_master.value_changed.connect(_on_master_changed)
-	slider_music.value_changed.connect(_on_music_changed)
-	slider_sfx.value_changed.connect(_on_sfx_changed)
+	var top := HBoxContainer.new()
+	var title := Label.new(); title.text = "ตั้งค่าเกม (Cry Far 67)"; title.add_theme_font_size_override("font_size", 22)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title)
+	var resume := Button.new(); resume.text = "เล่นต่อ"; resume.custom_minimum_size = Vector2(110, 48)
+	resume.pressed.connect(func(): EventBus.settings_toggled.emit(false))
+	top.add_child(resume)
+	vbox.add_child(top)
 
-	btn_gore.pressed.connect(_toggle_gore)
-	btn_benchmark.pressed.connect(_on_benchmark_pressed)
-	btn_reset_defaults.pressed.connect(_on_reset_defaults_pressed)
-	btn_clear_save.pressed.connect(_on_clear_save_pressed)
-	btn_close.pressed.connect(close_panel)
+	# Graphics presets
+	vbox.add_child(_mk_hdr("คุณภาพกราฟิก (สำหรับ Mali-G57):"))
+	var g_row := HBoxContainer.new()
+	for pair in [["ต่ำ", "low"], ["กลาง", "medium"], ["สูง", "high"], ["อัตโนมัติ", "auto"]]:
+		var b := Button.new(); b.text = pair[0]; b.custom_minimum_size = Vector2(110, 46)
+		var m: String = pair[1]
+		b.pressed.connect(func(): Config.set_graphics_mode(m); EventBus.toast_message.emit("กราฟิก: " + pair[0], Color(0.5, 0.9, 1.0)))
+		g_row.add_child(b)
+	vbox.add_child(g_row)
 
-	EventBus.settings_changed.connect(_refresh_ui)
-	_refresh_ui()
+	# FPS modes
+	vbox.add_child(_mk_hdr("ขีดจำกัดเฟรมเรต (FPS Cap):"))
+	var f_row := HBoxContainer.new()
+	for fm in ["30", "45", "60", "auto", "uncapped"]:
+		var b := Button.new(); b.text = "ไม่จำกัด" if fm == "uncapped" else fm; b.custom_minimum_size = Vector2(96, 46)
+		var mode_s := fm
+		b.pressed.connect(func(): Config.set_fps_mode(mode_s); EventBus.toast_message.emit("FPS: " + b.text, Color(0.5, 0.9, 1.0)))
+		f_row.add_child(b)
+	vbox.add_child(f_row)
 
+	# Screen orientation
+	vbox.add_child(_mk_hdr("การหมุนหน้าจอแนวนอน:"))
+	var o_row := HBoxContainer.new()
+	for op in [["หมุนได้ 2 ด้าน", 4], ["ล็อกซ้าย", 0], ["ล็อกขวา", 2]]:
+		var b := Button.new(); b.text = op[0]; b.custom_minimum_size = Vector2(145, 46)
+		var om: int = op[1]
+		b.pressed.connect(func(): Config.set_orientation_mode(om))
+		o_row.add_child(b)
+	vbox.add_child(o_row)
 
-func open_panel() -> void:
-	visible = true
-	status_label.text = ""
-	_refresh_ui()
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
+	# Sensitivity slider
+	vbox.add_child(_mk_hdr("ความไวกล้อง:"))
+	var sens := HSlider.new(); sens.min_value = 0.4; sens.max_value = 2.4; sens.step = 0.05; sens.value = Config.camera_sensitivity
+	sens.custom_minimum_size = Vector2(360, 36)
+	sens.value_changed.connect(func(v): Config.set_sensitivity(v))
+	vbox.add_child(sens)
 
+	# Audio sliders
+	vbox.add_child(_mk_hdr("เสียงรวม (Master) / เพลงบรรยากาศ / เอฟเฟกต์:"))
+	for bus in [["เสียงรวม", "master"], ["บรรยากาศ", "music"], ["เสียงปืน/เอฟเฟกต์", "sfx"]]:
+		var row := HBoxContainer.new()
+		var lb := Label.new(); lb.text = bus[0]; lb.custom_minimum_size = Vector2(150, 30)
+		var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.value = Config.master_vol if bus[1] == "master" else (Config.music_vol if bus[1] == "music" else Config.sfx_vol)
+		var key: String = bus[1]
+		sl.value_changed.connect(func(v):
+			if key == "master": Config.set_volumes(v, Config.music_vol, Config.sfx_vol)
+			elif key == "music": Config.set_volumes(Config.master_vol, v, Config.sfx_vol)
+			else: Config.set_volumes(Config.master_vol, Config.music_vol, v)
+		)
+		row.add_child(lb); row.add_child(sl)
+		vbox.add_child(row)
 
-func close_panel() -> void:
-	visible = false
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
+	# Bottom utility buttons
+	var util := HBoxContainer.new()
+	var gore := CheckButton.new(); gore.text = "เอฟเฟกต์เลือด"; gore.button_pressed = Config.gore_enabled
+	gore.toggled.connect(func(on): Config.set_gore(on))
+	util.add_child(gore)
 
+	var bench := Button.new(); bench.text = "วัดประสิทธิภาพ 30 วิ"; bench.custom_minimum_size = Vector2(180, 48)
+	bench.pressed.connect(func(): EventBus.settings_toggled.emit(false); Perf.start_benchmark())
+	util.add_child(bench)
 
-func _set_graphics_mode(mode: String) -> void:
-	Config.set_graphics_mode(mode)
-	status_label.text = "ปรับกราฟิกเป็น: %s" % (Config.get_tier_label() if mode != "auto" else "อัตโนมัติ (%s)" % Config.get_tier_label())
-	_refresh_ui()
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
+	var rst := Button.new(); rst.text = "ค่าเริ่มต้น"; rst.custom_minimum_size = Vector2(115, 48)
+	rst.pressed.connect(func(): Config.reset_defaults())
+	util.add_child(rst)
 
+	var clr := Button.new(); clr.text = "ล้างเซฟ"; clr.custom_minimum_size = Vector2(100, 48)
+	clr.pressed.connect(func(): SaveSystem.clear_save())
+	util.add_child(clr)
+	vbox.add_child(util)
 
-func _set_orientation(mode: int) -> void:
-	Config.set_orientation_mode(mode)
-	status_label.text = "ตั้งค่าการหมุนจอ: %s" % Config.get_orientation_label(mode)
-	_refresh_ui()
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
-
-
-func _set_fps_mode(mode: String) -> void:
-	Config.fps_mode = mode
-	Config.save_config()
-	Config.apply_settings()
-	_refresh_ui()
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
-
-
-func _on_sens_changed(val: float) -> void:
-	Config.look_sensitivity_mult = val
-	label_sens_val.text = "%.2fx" % val
-	Config.save_config()
-
-
-func _on_master_changed(val: float) -> void:
-	Config.master_volume = val
-	label_master_val.text = "%d%%" % int(round(val * 100.0))
-	Config.apply_audio_settings()
-	Config.save_config()
-
-
-func _on_music_changed(val: float) -> void:
-	Config.music_volume = val
-	label_music_val.text = "%d%%" % int(round(val * 100.0))
-	Config.apply_audio_settings()
-	Config.save_config()
-
-
-func _on_sfx_changed(val: float) -> void:
-	Config.sfx_volume = val
-	label_sfx_val.text = "%d%%" % int(round(val * 100.0))
-	Config.apply_audio_settings()
-	Config.save_config()
-
-
-func _toggle_gore() -> void:
-	Config.gore_enabled = not Config.gore_enabled
-	Config.save_config()
-	_refresh_ui()
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
-
-
-func _on_benchmark_pressed() -> void:
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
-	visible = false
-	Perf.start_benchmark(30.0)
-
-
-func _on_reset_defaults_pressed() -> void:
-	Config.trigger_haptic(Config.HAPTIC_TAP_MS)
-	Config.reset_to_defaults()
-	status_label.text = "คืนค่าเริ่มต้นแล้ว"
-	_refresh_ui()
-
-
-func _on_clear_save_pressed() -> void:
-	Config.trigger_haptic(Config.HAPTIC_DAMAGE_MS)
-	SaveSystem.clear_save()
-	status_label.text = "ล้างไฟล์เซฟเกมเรียบร้อยแล้ว"
-
-
-func _refresh_ui() -> void:
-	btn_gfx_low.button_pressed = (Config.graphics_mode == "low")
-	btn_gfx_med.button_pressed = (Config.graphics_mode == "medium")
-	btn_gfx_high.button_pressed = (Config.graphics_mode == "high")
-	btn_gfx_auto.button_pressed = (Config.graphics_mode == "auto")
-	btn_gfx_auto.text = "อัตโนมัติ (%s)" % Config.get_tier_label()
-
-	btn_ori_sensor.button_pressed = (Config.orientation_mode == DisplayServer.SCREEN_SENSOR_LANDSCAPE)
-	btn_ori_left.button_pressed = (Config.orientation_mode == DisplayServer.SCREEN_LANDSCAPE)
-	btn_ori_right.button_pressed = (Config.orientation_mode == DisplayServer.SCREEN_REVERSE_LANDSCAPE)
-
-	btn_fps_30.button_pressed = (Config.fps_mode == "30")
-	btn_fps_45.button_pressed = (Config.fps_mode == "45")
-	btn_fps_60.button_pressed = (Config.fps_mode == "60")
-	btn_fps_auto.button_pressed = (Config.fps_mode == "auto")
-	btn_fps_auto.text = "อัตโนมัติ (%d)" % Config.auto_fps_cap
-	btn_fps_uncapped.button_pressed = (Config.fps_mode == "uncapped")
-
-	slider_sens.set_value_no_signal(Config.look_sensitivity_mult)
-	label_sens_val.text = "%.2fx" % Config.look_sensitivity_mult
-
-	slider_master.set_value_no_signal(Config.master_volume)
-	label_master_val.text = "%d%%" % int(round(Config.master_volume * 100.0))
-	slider_music.set_value_no_signal(Config.music_volume)
-	label_music_val.text = "%d%%" % int(round(Config.music_volume * 100.0))
-	slider_sfx.set_value_no_signal(Config.sfx_volume)
-	label_sfx_val.text = "%d%%" % int(round(Config.sfx_volume * 100.0))
-
-	btn_gore.text = "เปิด" if Config.gore_enabled else "ปิด"
+func _mk_hdr(txt: String) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 16)
+	l.modulate = Color(0.82, 0.9, 0.98)
+	return l
