@@ -1,0 +1,121 @@
+name: Build Cry Far 67 Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.8-stable
+  TEMPLATE_DIR_NAME: 4.8.stable
+  PHASE_TAG: v0.1-demo
+
+jobs:
+  build-apk:
+    name: Build Android APK (arm64-v8a)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 3. Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 4. Cache Godot 4.8-stable & Export Templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot
+          key: godot-${{ env.GODOT_VERSION }}-templates-${{ runner.os }}
+
+      - name: 5. Download & Install Godot 4.8-stable + Export Templates
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot
+          mkdir -p ~/.local/share/godot/export_templates/${{ env.TEMPLATE_DIR_NAME }}
+
+          if [ ! -x ~/godot/godot ]; then
+            GODOT_BIN_URL="https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip"
+            curl -fL --retry 3 -o /tmp/godot.zip "$GODOT_BIN_URL"
+            unzip -q -o /tmp/godot.zip -d ~/godot
+            mv ~/godot/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64 ~/godot/godot
+            chmod +x ~/godot/godot
+            rm -f /tmp/godot.zip
+          fi
+
+          if [ ! -f ~/.local/share/godot/export_templates/${{ env.TEMPLATE_DIR_NAME }}/android_debug.apk ]; then
+            TEMPLATES_URL="https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz"
+            curl -fL --retry 3 -o /tmp/templates.tpz "$TEMPLATES_URL"
+            unzip -q -o /tmp/templates.tpz -d /tmp/godot_templates
+            mv /tmp/godot_templates/templates/* ~/.local/share/godot/export_templates/${{ env.TEMPLATE_DIR_NAME }}/
+            rm -rf /tmp/templates.tpz /tmp/godot_templates
+          fi
+
+      - name: 6. Create Android Debug Keystore
+        run: |
+          rm -f debug.keystore
+          keytool -genkey -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug"
+
+      - name: Resolve Release Version Tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ env.PHASE_TAG }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 7. Import Godot Resources (Headless)
+        run: |
+          ~/godot/godot --headless --path . --import
+
+      - name: 8. Export Android Debug APK
+        run: |
+          mkdir -p build
+          APK_PATH="build/CryFar67-${{ steps.meta.outputs.tag }}-${{ github.run_number }}.apk"
+          ~/godot/godot --headless --path . --export-debug "Android" "$APK_PATH"
+          ls -lh build/*.apk
+
+      - name: 9. Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CryFar67-${{ steps.meta.outputs.tag }}-apk
+          path: build/*.apk
+          if-no-files-found: error
+
+      - name: 10. Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Cry Far 67 (${{ steps.meta.outputs.tag }})
+          body: |
+            บิลด์อัตโนมัติจาก GitHub Actions สำหรับ **Cry Far 67** (`${{ steps.meta.outputs.tag }}`)
+            - เป้าหมาย: Android 8.0+ (API 26–34), arm64-v8a
+            - Renderer: GLES3 Compatibility (render scale 0.65, 30 FPS)
+          files: build/*.apk
+          prerelease: true
+          fail_on_unmatched_files: true

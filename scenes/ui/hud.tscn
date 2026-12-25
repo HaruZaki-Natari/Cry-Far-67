@@ -1,0 +1,198 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
+[ext_resource type="Script" path="res://scripts/ui/touch_controls.gd" id="2_touch"]
+[ext_resource type="Script" path="res://scripts/ui/debug_overlay.gd" id="3_debug"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.06, 0.08, 0.07, 0.68)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.85, 0.62, 0.3, 0.45)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
+bg_color = Color(0.1, 0.14, 0.12, 0.72)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.95, 0.85, 0.65, 0.75)
+corner_radius_top_left = 48
+corner_radius_top_right = 48
+corner_radius_bottom_right = 48
+corner_radius_bottom_left = 48
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="DamageFlash" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.85, 0.08, 0.08, 0)
+
+[node name="Crosshair" type="ColorRect" parent="."]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -3.0
+offset_top = -3.0
+offset_right = 3.0
+offset_bottom = 3.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 0.96, 0.86, 0.85)
+
+[node name="SafeMargin" type="MarginContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="RootLayout" type="VBoxContainer" parent="SafeMargin"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TopRow" type="HBoxContainer" parent="SafeMargin/RootLayout"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="StatusBox" type="VBoxContainer" parent="SafeMargin/RootLayout/TopRow"]
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="HpLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "พลังชีวิต 100 / 100"
+
+[node name="HpBar" type="ProgressBar" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
+custom_minimum_size = Vector2(240, 18)
+layout_mode = 2
+mouse_filter = 2
+value = 100.0
+show_percentage = false
+
+[node name="StaminaLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "ความอึด 100"
+
+[node name="StaminaBar" type="ProgressBar" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
+custom_minimum_size = Vector2(240, 14)
+layout_mode = 2
+mouse_filter = 2
+value = 100.0
+show_percentage = false
+
+[node name="Spacer" type="Control" parent="SafeMargin/RootLayout/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="DebugOverlay" type="PanelContainer" parent="SafeMargin/RootLayout/TopRow"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+script = ExtResource("3_debug")
+
+[node name="VBox" type="VBoxContainer" parent="SafeMargin/RootLayout/TopRow/DebugOverlay"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ToggleButton" type="Button" parent="SafeMargin/RootLayout/TopRow/DebugOverlay/VBox"]
+custom_minimum_size = Vector2(120, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "ซ่อนสถิติ"
+
+[node name="StatsLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/DebugOverlay/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "รุ่น: v0.1-demo"
+
+[node name="TouchControls" type="Control" parent="SafeMargin"]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("2_touch")
+
+[node name="ActionCluster" type="Control" parent="SafeMargin/TouchControls"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -310.0
+offset_top = -340.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="JumpButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
+layout_mode = 0
+offset_left = 156.0
+offset_top = 150.0
+offset_right = 284.0
+offset_bottom = 278.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
+
+[node name="Label" type="Label" parent="SafeMargin/TouchControls/ActionCluster/JumpButton"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "กระโดด"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CrouchButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 190.0
+offset_right = 124.0
+offset_bottom = 294.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
+
+[node name="Label" type="Label" parent="SafeMargin/TouchControls/ActionCluster/CrouchButton"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ย่อง"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SprintButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
+layout_mode = 0
+offset_left = 176.0
+offset_top = 20.0
+offset_right = 280.0
+offset_bottom = 124.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
+
+[node name="Label" type="Label" parent="SafeMargin/TouchControls/ActionCluster/SprintButton"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "วิ่ง"
+horizontal_alignment = 1
+vertical_alignment = 1
