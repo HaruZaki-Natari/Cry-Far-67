@@ -1,24 +1,46 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
 [ext_resource type="Script" path="res://scripts/ui/touch_controls.gd" id="2_touch"]
 [ext_resource type="Script" path="res://scripts/ui/debug_overlay.gd" id="3_debug"]
+[ext_resource type="Script" path="res://scripts/ui/settings_panel.gd" id="4_settings"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
-bg_color = Color(0.06, 0.08, 0.07, 0.68)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_bg"]
+bg_color = Color(0.16, 0.06, 0.06, 0.8)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_fill"]
+bg_color = Color(0.86, 0.18, 0.18, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_stam_fill"]
+bg_color = Color(0.92, 0.78, 0.18, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
+bg_color = Color(0.05, 0.07, 0.06, 0.65)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.85, 0.62, 0.3, 0.45)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-content_margin_left = 12.0
-content_margin_top = 10.0
-content_margin_right = 12.0
-content_margin_bottom = 10.0
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 8.0
+content_margin_top = 6.0
+content_margin_right = 8.0
+content_margin_bottom = 6.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
 bg_color = Color(0.1, 0.14, 0.12, 0.72)
@@ -26,11 +48,27 @@ border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.95, 0.85, 0.65, 0.75)
+border_color = Color(0.95, 0.85, 0.65, 0.78)
 corner_radius_top_left = 48
 corner_radius_top_right = 48
 corner_radius_bottom_right = 48
 corner_radius_bottom_left = 48
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_modal"]
+bg_color = Color(0.08, 0.11, 0.09, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.85, 0.62, 0.3, 0.75)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 22.0
+content_margin_top = 18.0
+content_margin_right = 22.0
+content_margin_bottom = 18.0
 
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("1_hud")
@@ -57,7 +95,7 @@ offset_bottom = 3.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 0.96, 0.86, 0.85)
+color = Color(1, 0.96, 0.86, 0.88)
 
 [node name="SafeMargin" type="MarginContainer" parent="."]
 anchors_preset = 15
@@ -77,20 +115,22 @@ mouse_filter = 2
 theme_override_constants/separation = 16
 
 [node name="StatusBox" type="VBoxContainer" parent="SafeMargin/RootLayout/TopRow"]
-custom_minimum_size = Vector2(280, 0)
+custom_minimum_size = Vector2(248, 0)
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="HpLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 18
 text = "พลังชีวิต 100 / 100"
 
 [node name="HpBar" type="ProgressBar" parent="SafeMargin/RootLayout/TopRow/StatusBox"]
-custom_minimum_size = Vector2(240, 18)
+custom_minimum_size = Vector2(240, 14)
 layout_mode = 2
 mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_hp_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_hp_fill")
 value = 100.0
 show_percentage = false
 
@@ -103,6 +143,8 @@ text = "ความอึด 100"
 custom_minimum_size = Vector2(240, 14)
 layout_mode = 2
 mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_hp_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_stam_fill")
 value = 100.0
 show_percentage = false
 
@@ -111,25 +153,32 @@ layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="DebugOverlay" type="PanelContainer" parent="SafeMargin/RootLayout/TopRow"]
+[node name="TopRightBox" type="HBoxContainer" parent="SafeMargin/RootLayout/TopRow"]
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+size_flags_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="DebugOverlay" type="PanelContainer" parent="SafeMargin/RootLayout/TopRow/TopRightBox"]
+layout_mode = 2
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
 script = ExtResource("3_debug")
 
-[node name="VBox" type="VBoxContainer" parent="SafeMargin/RootLayout/TopRow/DebugOverlay"]
+[node name="VBox" type="VBoxContainer" parent="SafeMargin/RootLayout/TopRow/TopRightBox/DebugOverlay"]
 layout_mode = 2
-theme_override_constants/separation = 6
 
-[node name="ToggleButton" type="Button" parent="SafeMargin/RootLayout/TopRow/DebugOverlay/VBox"]
-custom_minimum_size = Vector2(120, 44)
+[node name="StatsLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/TopRightBox/DebugOverlay/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "ซ่อนสถิติ"
+text = "v0.1.5 | FPS 30"
 
-[node name="StatsLabel" type="Label" parent="SafeMargin/RootLayout/TopRow/DebugOverlay/VBox"]
+[node name="SettingsButton" type="Button" parent="SafeMargin/RootLayout/TopRow/TopRightBox"]
+custom_minimum_size = Vector2(96, 96)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "รุ่น: v0.1-demo"
+size_flags_vertical = 0
+theme_override_font_sizes/font_size = 34
+text = "⚙"
 
 [node name="TouchControls" type="Control" parent="SafeMargin"]
 layout_mode = 2
@@ -144,17 +193,17 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -310.0
-offset_top = -340.0
+offset_top = -310.0
 grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 
 [node name="JumpButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
 layout_mode = 0
-offset_left = 156.0
-offset_top = 150.0
-offset_right = 284.0
-offset_bottom = 278.0
+offset_left = 160.0
+offset_top = 160.0
+offset_right = 288.0
+offset_bottom = 288.0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
 
@@ -167,10 +216,10 @@ vertical_alignment = 1
 
 [node name="CrouchButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
 layout_mode = 0
-offset_left = 20.0
-offset_top = 190.0
-offset_right = 124.0
-offset_bottom = 294.0
+offset_left = 16.0
+offset_top = 180.0
+offset_right = 120.0
+offset_bottom = 284.0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
 
@@ -183,10 +232,10 @@ vertical_alignment = 1
 
 [node name="SprintButton" type="PanelContainer" parent="SafeMargin/TouchControls/ActionCluster"]
 layout_mode = 0
-offset_left = 176.0
-offset_top = 20.0
-offset_right = 280.0
-offset_bottom = 124.0
+offset_left = 160.0
+offset_top = 16.0
+offset_right = 264.0
+offset_bottom = 120.0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_btn")
 
@@ -196,3 +245,167 @@ theme_override_font_sizes/font_size = 22
 text = "วิ่ง"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="SettingsPanel" type="PanelContainer" parent="SafeMargin"]
+visible = false
+custom_minimum_size = Vector2(720, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_modal")
+script = ExtResource("4_settings")
+
+[node name="VBox" type="VBoxContainer" parent="SafeMargin/SettingsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="HeaderRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="SafeMargin/SettingsPanel/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "ตั้งค่าเกม"
+
+[node name="BtnClose" type="Button" parent="SafeMargin/SettingsPanel/VBox/HeaderRow"]
+custom_minimum_size = Vector2(110, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ปิด"
+
+[node name="FpsRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Label" type="Label" parent="SafeMargin/SettingsPanel/VBox/FpsRow"]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "จำกัด FPS:"
+
+[node name="Btn30" type="Button" parent="SafeMargin/SettingsPanel/VBox/FpsRow"]
+custom_minimum_size = Vector2(90, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "30"
+
+[node name="Btn45" type="Button" parent="SafeMargin/SettingsPanel/VBox/FpsRow"]
+custom_minimum_size = Vector2(90, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "45"
+
+[node name="Btn60" type="Button" parent="SafeMargin/SettingsPanel/VBox/FpsRow"]
+custom_minimum_size = Vector2(90, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "60"
+
+[node name="BtnAuto" type="Button" parent="SafeMargin/SettingsPanel/VBox/FpsRow"]
+custom_minimum_size = Vector2(170, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "อัตโนมัติ (30)"
+
+[node name="ScaleRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Label" type="Label" parent="SafeMargin/SettingsPanel/VBox/ScaleRow"]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ความคมชัด:"
+
+[node name="Btn55" type="Button" parent="SafeMargin/SettingsPanel/VBox/ScaleRow"]
+custom_minimum_size = Vector2(110, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "0.55"
+
+[node name="Btn65" type="Button" parent="SafeMargin/SettingsPanel/VBox/ScaleRow"]
+custom_minimum_size = Vector2(110, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "0.65"
+
+[node name="Btn80" type="Button" parent="SafeMargin/SettingsPanel/VBox/ScaleRow"]
+custom_minimum_size = Vector2(110, 56)
+layout_mode = 2
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
+text = "0.80"
+
+[node name="SoundRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Label" type="Label" parent="SafeMargin/SettingsPanel/VBox/SoundRow"]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "เสียง:"
+
+[node name="BtnSound" type="Button" parent="SafeMargin/SettingsPanel/VBox/SoundRow"]
+custom_minimum_size = Vector2(150, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "เปิด"
+
+[node name="SensRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="SafeMargin/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ความไวกล้อง:"
+
+[node name="SensSlider" type="HSlider" parent="SafeMargin/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(320, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+min_value = 0.5
+max_value = 2.0
+step = 0.05
+value = 1.0
+
+[node name="SensValLabel" type="Label" parent="SafeMargin/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "1.00x"
+horizontal_alignment = 2
+
+[node name="ActionRow" type="HBoxContainer" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="BtnBenchmark" type="Button" parent="SafeMargin/SettingsPanel/VBox/ActionRow"]
+custom_minimum_size = Vector2(260, 60)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "วัดประสิทธิภาพ"
+
+[node name="BtnClearSave" type="Button" parent="SafeMargin/SettingsPanel/VBox/ActionRow"]
+custom_minimum_size = Vector2(200, 60)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "ล้างเซฟ"
+
+[node name="StatusLabel" type="Label" parent="SafeMargin/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = ""
+horizontal_alignment = 1

@@ -2,6 +2,8 @@ extends Control
 class_name TouchControls
 
 var player: PlayerController = null
+var blocking_overlay: Control = null
+var interactive_hud_rects: Array[Control] = []
 
 @onready var btn_jump: PanelContainer = $ActionCluster/JumpButton
 @onready var btn_crouch: PanelContainer = $ActionCluster/CrouchButton
@@ -19,7 +21,7 @@ var _button_fingers: Dictionary = {}
 
 var _crouch_active: bool = false
 var _sprint_active: bool = false
-var _safe_rect_canvas: Rect2 = Rect2(0, 0, 900, 1940)
+var _safe_rect_canvas: Rect2 = Rect2(0, 0, 1940, 900)
 
 
 func _ready() -> void:
@@ -32,6 +34,7 @@ func _ready() -> void:
 func set_safe_rect_canvas(rect: Rect2) -> void:
 	_safe_rect_canvas = rect
 	_refresh_dp_sizes()
+	queue_redraw()
 
 
 func _refresh_dp_sizes() -> void:
@@ -41,31 +44,44 @@ func _refresh_dp_sizes() -> void:
 	var min_px: float = Config.dp_to_canvas_px(Config.BUTTON_MIN_DP)
 	var jump_px: float = maxf(Config.dp_to_canvas_px(64.0), min_px)
 	var sub_px: float = maxf(Config.dp_to_canvas_px(52.0), min_px)
-	var gap: float = 20.0
+	var arc_gap: float = maxf(Config.dp_to_canvas_px(14.0), 24.0)
 
 	if is_instance_valid(action_cluster) and is_instance_valid(btn_jump) and is_instance_valid(btn_crouch) and is_instance_valid(btn_sprint):
-		var cluster_w: float = sub_px + gap + jump_px + 12.0
-		var cluster_h: float = sub_px + gap + jump_px + 12.0
+		var arc_radius: float = (jump_px * 0.5) + arc_gap + (sub_px * 0.5)
+		var cluster_w: float = arc_radius + (sub_px * 0.5) + (jump_px * 0.5) + 16.0
+		var cluster_h: float = arc_radius + (sub_px * 0.5) + (jump_px * 0.5) + 16.0
+
 		action_cluster.offset_left = -cluster_w
 		action_cluster.offset_top = -cluster_h
 		action_cluster.offset_right = 0.0
 		action_cluster.offset_bottom = 0.0
 
+		# ปุ่มกระโดดอยู่ที่ฐานโค้งมุมขวาล่าง
+		var jump_center := Vector2(cluster_w - jump_px * 0.5 - 8.0, cluster_h - jump_px * 0.5 - 8.0)
 		btn_jump.custom_minimum_size = Vector2(jump_px, jump_px)
 		btn_jump.size = Vector2(jump_px, jump_px)
-		btn_jump.position = Vector2(cluster_w - jump_px - 8.0, cluster_h - jump_px - 8.0)
+		btn_jump.position = jump_center - Vector2(jump_px, jump_px) * 0.5
+
+		# ปุ่มย่องและวิ่งเรียงเป็นโค้งรอบปุ่มกระโดด (มุม 165 องศา และ 110 องศา)
+		var crouch_angle: float = deg_to_rad(172.0)
+		var sprint_angle: float = deg_to_rad(112.0)
+		var crouch_center := jump_center + Vector2(cos(crouch_angle), -sin(crouch_angle)) * arc_radius
+		var sprint_center := jump_center + Vector2(cos(sprint_angle), -sin(sprint_angle)) * arc_radius
 
 		btn_crouch.custom_minimum_size = Vector2(sub_px, sub_px)
 		btn_crouch.size = Vector2(sub_px, sub_px)
-		btn_crouch.position = Vector2(btn_jump.position.x - sub_px - gap, cluster_h - sub_px - 8.0)
+		btn_crouch.position = crouch_center - Vector2(sub_px, sub_px) * 0.5
 
 		btn_sprint.custom_minimum_size = Vector2(sub_px, sub_px)
 		btn_sprint.size = Vector2(sub_px, sub_px)
-		btn_sprint.position = Vector2(cluster_w - sub_px - 8.0, btn_jump.position.y - sub_px - gap)
+		btn_sprint.position = sprint_center - Vector2(sub_px, sub_px) * 0.5
 
 
 func _input(event: InputEvent) -> void:
 	if player == null:
+		return
+	if blocking_overlay != null and blocking_overlay.visible:
+		_release_all_fingers()
 		return
 
 	if event is InputEventScreenTouch:
@@ -84,15 +100,18 @@ func _input(event: InputEvent) -> void:
 func _handle_touch_down(finger_idx: int, pos: Vector2) -> void:
 	if _try_press_button(finger_idx, pos):
 		return
+	if _is_over_interactive_hud(pos):
+		return
 
-	var left_zone_limit_x: float = _safe_rect_canvas.position.x + _safe_rect_canvas.size.x * 0.48
-	var top_zone_limit_y: float = _safe_rect_canvas.position.y + _safe_rect_canvas.size.y * 0.35
+	# โซนแตะจอยเทียม: 40% ล่างซ้ายของพื้นที่ปลอดภัย
+	var left_zone_limit_x: float = _safe_rect_canvas.position.x + _safe_rect_canvas.size.x * 0.40
+	var top_zone_limit_y: float = _safe_rect_canvas.position.y + _safe_rect_canvas.size.y * 0.45
 
 	if _joy_finger == -1 and pos.x <= left_zone_limit_x and pos.y >= top_zone_limit_y:
 		_joy_finger = finger_idx
 		var min_x: float = _safe_rect_canvas.position.x + _joy_radius
-		var max_x: float = left_zone_limit_x - _joy_radius * 0.25
-		var min_y: float = top_zone_limit_y + _joy_radius
+		var max_x: float = left_zone_limit_x - _joy_radius * 0.20
+		var min_y: float = top_zone_limit_y + _joy_radius * 0.35
 		var max_y: float = _safe_rect_canvas.end.y - _joy_radius
 		_joy_origin = Vector2(clampf(pos.x, min_x, maxf(min_x, max_x)), clampf(pos.y, min_y, maxf(min_y, max_y)))
 		_joy_current = pos
@@ -115,7 +134,7 @@ func _handle_touch_drag(finger_idx: int, pos: Vector2, relative: Vector2) -> voi
 	elif finger_idx == _look_finger:
 		var canvas_scale: float = _get_canvas_scale_factor()
 		var scaled_rel: Vector2 = relative * canvas_scale
-		player.add_look_delta(scaled_rel * Config.look_sensitivity)
+		player.add_look_delta(scaled_rel * Config.get_look_sensitivity())
 
 
 func _handle_touch_up(finger_idx: int) -> void:
@@ -131,6 +150,25 @@ func _handle_touch_up(finger_idx: int) -> void:
 		queue_redraw()
 	elif finger_idx == _look_finger:
 		_look_finger = -1
+
+
+func _release_all_fingers() -> void:
+	if _joy_finger != -1 or _look_finger != -1 or not _button_fingers.is_empty():
+		_joy_finger = -1
+		_look_finger = -1
+		_button_fingers.clear()
+		_joy_vector = Vector2.ZERO
+		if player != null:
+			player.set_touch_move(Vector2.ZERO)
+		_refresh_button_styles()
+		queue_redraw()
+
+
+func _is_over_interactive_hud(pos: Vector2) -> bool:
+	for ctrl: Control in interactive_hud_rects:
+		if is_instance_valid(ctrl) and ctrl.visible and ctrl.get_global_rect().has_point(pos):
+			return true
+	return false
 
 
 func _try_press_button(finger_idx: int, pos: Vector2) -> bool:
@@ -168,12 +206,11 @@ func _update_joystick_output() -> void:
 
 func _draw() -> void:
 	if _joy_finger == -1:
-		# แสดงวงจอยสติ๊กจาง ๆ เป็นจุดอ้างอิงที่มุมซ้ายล่างภายใน safe area
 		var hint_center := Vector2(
-			_safe_rect_canvas.position.x + _joy_radius + 28.0,
-			_safe_rect_canvas.end.y - _joy_radius - 36.0
+			_safe_rect_canvas.position.x + _joy_radius + 20.0,
+			_safe_rect_canvas.end.y - _joy_radius - 20.0
 		)
-		draw_arc(hint_center, _joy_radius, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.16), 2.5)
+		draw_arc(hint_center, _joy_radius, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.18), 2.5)
 		draw_circle(hint_center, _joy_radius * 0.28, Color(1.0, 1.0, 1.0, 0.14))
 		return
 
@@ -194,7 +231,7 @@ func _on_sprint_changed(active: bool) -> void:
 
 
 func _refresh_button_styles() -> void:
-	btn_jump.modulate = Color(1.0, 0.85, 0.55, 1.0) if _button_fingers.values().has("jump") else Color(1, 1, 1, 0.9)
+	btn_jump.modulate = Color(1.0, 0.85, 0.55, 1.0) if _button_fingers.values().has("jump") else Color(1, 1, 1, 0.92)
 	btn_crouch.modulate = Color(0.55, 0.9, 0.72, 1.0) if _crouch_active else Color(1, 1, 1, 0.88)
 	btn_sprint.modulate = Color(0.95, 0.72, 0.32, 1.0) if _sprint_active else Color(1, 1, 1, 0.88)
 

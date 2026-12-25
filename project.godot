@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Cry Far 67"
-config/version="0.1-demo"
+config/version="0.1.5"
 run/main_scene="res://scenes/main/test_ground.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -27,11 +27,13 @@ Perf="*res://scripts/autoload/perf.gd"
 
 [display]
 
-window/size/viewport_width=900
-window/size/viewport_height=1940
+window/size/viewport_width=1940
+window/size/viewport_height=900
+window/size/window_width_override=1940
+window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=1
+window/handheld/orientation=4
 
 [input]
 
@@ -74,7 +76,7 @@ crouch={
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false
-pointing/emulate_mouse_from_touch=false
+pointing/emulate_mouse_from_touch=true
 
 [rendering]
 
@@ -87,4 +89,4 @@ textures/vram_compression/import_s3tc_bptc=false
 anti_aliasing/quality/msaa_3d=0
 lights_and_shadows/directional_shadow/size=256
 lights_and_shadows/positional_shadow/atlas_size=256
-environment/defaults/default_clear_color=Color(0.55, 0.7, 0.82, 1)
+environment/defaults/default_clear_color=Color(0.68, 0.82, 0.94, 1)

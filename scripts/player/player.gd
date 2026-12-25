@@ -33,12 +33,14 @@ var _air_peak_y: float = 0.0
 var _touch_move: Vector2 = Vector2.ZERO
 var _spawn_position: Vector3 = Vector3(0.0, 0.5, 10.0)
 var _blob_mat: StandardMaterial3D = null
+var _step_distance_accum: float = 0.0
+var _step_index: int = 0
 
 
 func _ready() -> void:
 	_spawn_position = global_position
 	camera.fov = Config.CAM_FOV_BASE
-	camera.far = Config.VISIBILITY_FOG_END + 10.0
+	camera.far = 180.0
 	_setup_blob_shadow()
 	_apply_capsule_height(STAND_HEIGHT)
 	head.position.y = Config.CAM_HEIGHT_STAND
@@ -50,6 +52,7 @@ func _physics_process(delta: float) -> void:
 	_update_crouch_state()
 	_update_timers(delta)
 	_update_movement(delta)
+	_update_footsteps(delta)
 	_update_fall_damage()
 	_update_camera_height(delta)
 	_update_blob_shadow()
@@ -255,6 +258,31 @@ func _update_blob_shadow() -> void:
 			_blob_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(1.0 - dist * 0.12, 0.25, 1.0))
 	else:
 		blob_shadow.visible = false
+
+
+func set_spawn_position(pos: Vector3) -> void:
+	_spawn_position = pos
+	global_position = pos
+	_air_peak_y = pos.y
+
+
+func _update_footsteps(delta: float) -> void:
+	if not is_on_floor():
+		return
+	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
+	if horiz_speed < 0.75:
+		_step_distance_accum = 0.0
+		return
+	var stride: float = 1.65
+	if is_crouching:
+		stride = 1.15
+	elif is_sprinting:
+		stride = 2.05
+	_step_distance_accum += horiz_speed * delta
+	if _step_distance_accum >= stride:
+		_step_distance_accum -= stride
+		EventBus.player_footstep.emit(_step_index, is_sprinting, is_crouching)
+		_step_index = (_step_index + 1) % 4
 
 
 func _respawn_demo() -> void:

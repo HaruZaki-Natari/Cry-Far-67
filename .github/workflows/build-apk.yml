@@ -14,7 +14,7 @@ permissions:
 env:
   GODOT_VERSION: 4.8-stable
   TEMPLATE_DIR_NAME: 4.8.stable
-  PHASE_TAG: v0.1-demo
+  PHASE_TAG: v0.1.5
 
 jobs:
   build-apk:

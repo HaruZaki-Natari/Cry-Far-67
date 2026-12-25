@@ -17,12 +17,15 @@ func has_save() -> bool:
 
 
 func save_game(data: Dictionary) -> bool:
-	var payload: Dictionary = data.duplicate(true)
-	payload["schema_version"] = SAVE_SCHEMA_VERSION
-	payload["game_version"] = Config.GAME_VERSION
-	payload["saved_unix"] = Time.get_unix_time_from_system()
+	var existing: Dictionary = cached_data.duplicate(true)
+	for key in data.keys():
+		existing[key] = data[key]
 
-	var json_text: String = JSON.stringify(payload, "\t")
+	existing["schema_version"] = SAVE_SCHEMA_VERSION
+	existing["game_version"] = Config.GAME_VERSION
+	existing["saved_unix"] = Time.get_unix_time_from_system()
+
+	var json_text: String = JSON.stringify(existing, "\t")
 	var file: FileAccess = FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if file == null:
 		push_error("SaveSystem: failed to open temp file for writing: %s" % FileAccess.get_open_error())
@@ -41,9 +44,13 @@ func save_game(data: Dictionary) -> bool:
 		EventBus.save_completed.emit(false)
 		return false
 
-	cached_data = payload
+	cached_data = existing
 	EventBus.save_completed.emit(true)
 	return true
+
+
+func save_settings(settings_dict: Dictionary) -> bool:
+	return save_game({"settings": settings_dict.duplicate(true)})
 
 
 func load_game() -> Dictionary:
@@ -69,3 +76,15 @@ func load_game() -> Dictionary:
 		return cached_data.duplicate(true)
 
 	return {}
+
+
+func clear_save() -> bool:
+	var removed_any: bool = false
+	for p: String in [SAVE_PATH, SAVE_TMP_PATH]:
+		if FileAccess.file_exists(p):
+			var err: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+			if err == OK:
+				removed_any = true
+	cached_data.clear()
+	EventBus.save_cleared.emit()
+	return removed_any or not has_save()
