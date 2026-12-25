@@ -95,10 +95,13 @@ jobs:
           ~/godot/godot --headless --path . --import
 
       - name: 8. Export Android Debug APK
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
           mkdir -p build
           APK_PATH="build/CryFar67-${{ steps.meta.outputs.tag }}-${{ github.run_number }}.apk"
-          ~/godot/godot --headless --path . --export-debug "Android" "$APK_PATH"
+          ~/godot/godot --headless --verbose --path . --export-debug "Android" "$APK_PATH"
           ls -lh build/*.apk
 
       - name: 9. Upload APK Artifact
