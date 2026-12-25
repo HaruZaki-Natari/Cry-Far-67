@@ -44,6 +44,7 @@ func attach_campfire(campfire_pos: Vector3) -> void:
 
 	_fire_player = AudioStreamPlayer3D.new()
 	_fire_player.name = "CampfireAudio3D"
+	_fire_player.bus = "SFX" if AudioServer.get_bus_index("SFX") != -1 else "Master"
 	_fire_player.stream = gen
 	_fire_player.volume_db = -10.0
 	_fire_player.max_distance = 18.0
@@ -61,6 +62,7 @@ func _setup_wind() -> void:
 
 	_wind_player = AudioStreamPlayer.new()
 	_wind_player.name = "WindAudio"
+	_wind_player.bus = "SFX" if AudioServer.get_bus_index("SFX") != -1 else "Master"
 	_wind_player.stream = gen
 	_wind_player.volume_db = -18.0
 	add_child(_wind_player)
@@ -75,6 +77,7 @@ func _setup_footsteps() -> void:
 
 	_step_player = AudioStreamPlayer.new()
 	_step_player.name = "FootstepAudio"
+	_step_player.bus = "SFX" if AudioServer.get_bus_index("SFX") != -1 else "Master"
 	_step_player.stream = gen
 	_step_player.volume_db = -11.0
 	add_child(_step_player)
@@ -83,7 +86,7 @@ func _setup_footsteps() -> void:
 
 
 func _on_player_footstep(step_index: int, is_sprinting: bool, is_crouching: bool) -> void:
-	if not Config.sound_enabled:
+	if not Config.is_sound_enabled():
 		return
 	# ฝีเท้า 4 แบบสลับกันตามจังหวะเดิน
 	var freqs: Array[float] = [92.0, 108.0, 86.0, 118.0]

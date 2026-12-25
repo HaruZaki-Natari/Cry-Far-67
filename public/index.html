@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cry Far 67 — v0.1.5</title>
+    <title>Cry Far 67 — v0.0.1</title>
     <meta
       name="description"
       content="โปรเจกต์เกมมือถือ Godot 4.8-stable (GLES3 / arm64-v8a / แนวนอน 1940×900) สำหรับ HaruZaki-Natari/Cry-Far-67"
@@ -56,17 +56,16 @@
   </head>
   <body>
     <main>
-      <h1>Cry Far 67 — ระยะ 1 (v0.1-demo)</h1>
+      <h1>Cry Far 67 — ระยะ 0 (v0.0.1)</h1>
       <p>
         ไฟล์โปรเจกต์ Godot 4.8-stable (GLES3 Compatibility, arm64-v8a) พร้อมสำหรับซิงค์ขึ้น GitHub
         และสั่ง build APK ผ่าน <code>.github/workflows/build-apk.yml</code>
       </p>
       <ul>
-        <li><code>project.godot</code> + 5 Autoload (Config, EventBus, SaveSystem, PoolManager, Perf)</li>
-        <li><code>scenes/main/test_ground.tscn</code> — พื้น 50×50 m + กล่อง 10 ใบ + หมอก 90 m</li>
-        <li><code>scenes/player/player.tscn</code> — FPS เคลื่อนที่, Stamina, ตกสูง, Blob Shadow</li>
-        <li><code>scenes/ui/hud.tscn</code> — จอยซ้าย dynamic 95 dp, ปุ่ม ≥48 dp, Safe Area, DebugOverlay</li>
-        <li><code>export_presets.cfg</code> — <code>com.cryfar67.game</code> (arm64-v8a, ASTC)</li>
+        <li><code>orientation=4</code> + ตัวเลือกหมุนจอ 4 / 0 / 2 + คำนวณ Safe Area อัตโนมัติ</li>
+        <li>ระบบกราฟิก 4 โหมด (ต่ำ / กลาง / สูง / อัตโนมัติ + hysteresis 60วิ/5นาที) บันทึกใน <code>user://config.json</code></li>
+        <li>หน้าตั้งค่า: กราฟิก / การหมุนจอ / FPS cap 5 แบบ / ความไว / เสียง 3 ช่อง / Gore / วัดผล / คืนค่า / ล้างเซฟ</li>
+        <li>DebugOverlay แสดงขนาดจอ + Safe Area + ทิศ + กราฟิก + กดค้างวัด 30 วิ (avg/p95/p99)</li>
       </ul>
     </main>
   </body>

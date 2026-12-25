@@ -35,6 +35,7 @@ var _spawn_position: Vector3 = Vector3(0.0, 0.5, 10.0)
 var _blob_mat: StandardMaterial3D = null
 var _step_distance_accum: float = 0.0
 var _step_index: int = 0
+var _blob_shadow_enabled: bool = true
 
 
 func _ready() -> void:
@@ -44,6 +45,8 @@ func _ready() -> void:
 	_setup_blob_shadow()
 	_apply_capsule_height(STAND_HEIGHT)
 	head.position.y = Config.CAM_HEIGHT_STAND
+	EventBus.graphics_tier_changed.connect(_on_graphics_tier_changed)
+	_blob_shadow_enabled = bool(Config.get_active_preset().get("blob_shadow", true))
 	EventBus.player_hp_changed.emit(hp, max_hp)
 	EventBus.player_stamina_changed.emit(stamina, max_stamina)
 
@@ -245,7 +248,16 @@ func _setup_blob_shadow() -> void:
 	blob_shadow.material_override = _blob_mat
 
 
+func _on_graphics_tier_changed(_tier: String, _is_auto: bool, preset: Dictionary) -> void:
+	_blob_shadow_enabled = bool(preset.get("blob_shadow", true))
+	if not _blob_shadow_enabled:
+		blob_shadow.visible = false
+
+
 func _update_blob_shadow() -> void:
+	if not _blob_shadow_enabled:
+		blob_shadow.visible = false
+		return
 	shadow_ray.force_raycast_update()
 	if shadow_ray.is_colliding():
 		var hit_pos: Vector3 = shadow_ray.get_collision_point()

@@ -1,7 +1,7 @@
 extends Node3D
 
-const TERRAIN_GRID: int = 32
-const TERRAIN_SIZE: float = 56.0
+const TERRAIN_GRID: int = 40
+const TERRAIN_SIZE: float = 80.0
 const HALF_SIZE: float = TERRAIN_SIZE * 0.5
 const CAMPFIRE_POS: Vector3 = Vector3(6.5, 0.0, 2.0)
 const SHELTER_POS: Vector3 = Vector3(-9.5, 0.0, -4.5)
@@ -9,6 +9,7 @@ const FLAG_POS: Vector3 = Vector3(-4.5, 0.0, 3.0)
 
 @onready var player: PlayerController = $Player
 @onready var hud: HudController = $HUD
+@onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var terrain_body: StaticBody3D = $Terrain
 @onready var terrain_mesh_inst: MeshInstance3D = $Terrain/MeshInstance3D
 @onready var terrain_col: CollisionShape3D = $Terrain/CollisionShape3D
@@ -23,12 +24,21 @@ var _fire_particles: CPUParticles3D = null
 var _fire_flicker_t: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
+# อ้างอิงสำหรับระบบกราฟิก 4 โหมด (เปลี่ยนทันทีโดยไม่โหลดฉากใหม่)
+var _tree_mmi_list: Array[MultiMeshInstance3D] = []
+var _tree_colliders: Array[CollisionShape3D] = []
+var _rock_mmi_list: Array[MultiMeshInstance3D] = []
+var _rock_colliders: Array[CollisionShape3D] = []
+var _grass_mmi: MultiMeshInstance3D = null
+var _cloud_planes: Array[MeshInstance3D] = []
+
 
 func _ready() -> void:
-	_rng.seed = 67015
+	_rng.seed = 67001
 	_build_terrain()
 	_build_boundary_walls()
 	_build_backdrop_hills()
+	_build_clouds()
 	_build_trees_and_rocks()
 	_build_grass_tufts()
 	_build_crates_and_barrels()
@@ -39,7 +49,8 @@ func _ready() -> void:
 	player.set_spawn_position(Vector3(spawn_x, _sample_terrain_height(spawn_x, spawn_z) + 0.15, spawn_z))
 	hud.bind_player(player)
 
-	EventBus.thermal_guard_changed.connect(_on_thermal_guard_changed)
+	EventBus.graphics_tier_changed.connect(_on_graphics_tier_changed)
+	_apply_graphics_preset(Config.get_active_preset())
 
 
 func _process(delta: float) -> void:
@@ -48,33 +59,105 @@ func _process(delta: float) -> void:
 		var wave: float = sin(_fire_flicker_t) * 0.25 + sin(_fire_flicker_t * 2.3) * 0.15
 		_fire_light.light_energy = 1.85 + wave
 
+	for i in range(_cloud_planes.size()):
+		var cl: MeshInstance3D = _cloud_planes[i]
+		if is_instance_valid(cl) and cl.visible:
+			cl.position.x += delta * (0.45 + float(i) * 0.22)
+			if cl.position.x > 110.0:
+				cl.position.x = -110.0
+
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if is_instance_valid(player):
-			SaveSystem.save_game({"player": player.get_save_snapshot(), "settings": Config.to_settings_dict()})
+			SaveSystem.save_game({"player": player.get_save_snapshot()})
+		Config.save_config()
 
 
-func _on_thermal_guard_changed(_active: bool, _rscale: float, pscale: float) -> void:
+func _on_graphics_tier_changed(_tier: String, _is_auto: bool, preset: Dictionary) -> void:
+	_apply_graphics_preset(preset)
+
+
+func _apply_graphics_preset(preset: Dictionary) -> void:
+	var fog_dist: float = float(preset.get("fog_distance", 85.0))
+	var grass_target: int = int(preset.get("grass", 300))
+	var tree_target: int = int(preset.get("trees", 280))
+	var rock_target: int = int(preset.get("rocks", 100))
+	var particle_budget: int = int(preset.get("particles", 140))
+	var show_clouds: bool = bool(preset.get("clouds", true))
+
+	if is_instance_valid(world_env) and world_env.environment != null:
+		world_env.environment.fog_depth_begin = fog_dist * 0.45
+		world_env.environment.fog_depth_end = fog_dist
+
+	for cl: MeshInstance3D in _cloud_planes:
+		if is_instance_valid(cl):
+			cl.visible = show_clouds
+
+	if is_instance_valid(_grass_mmi) and _grass_mmi.multimesh != null:
+		_grass_mmi.multimesh.visible_instance_count = mini(grass_target, _grass_mmi.multimesh.instance_count)
+		_grass_mmi.visibility_range_end = minf(fog_dist * 0.65, 58.0)
+
+	# แบ่งจำนวนต้นไม้ 3 แบบรวมให้เท่ากับ tree_target (150 / 280 / 400)
+	var active_trees: int = 0
+	var tree_total_variants: int = maxi(1, _tree_mmi_list.size())
+	for v in range(tree_total_variants):
+		var mmi: MultiMeshInstance3D = _tree_mmi_list[v]
+		if is_instance_valid(mmi) and mmi.multimesh != null:
+			var share: int = tree_target / tree_total_variants
+			if v < (tree_target % tree_total_variants):
+				share += 1
+			var vis_count: int = mini(share, mmi.multimesh.instance_count)
+			mmi.multimesh.visible_instance_count = vis_count
+			mmi.visibility_range_end = fog_dist + 8.0
+			active_trees += vis_count
+
+	for i in range(_tree_colliders.size()):
+		var col: CollisionShape3D = _tree_colliders[i]
+		if is_instance_valid(col):
+			var variant_idx: int = i % tree_total_variants
+			var order_in_variant: int = i / tree_total_variants
+			var limit: int = _tree_mmi_list[variant_idx].multimesh.visible_instance_count if variant_idx < _tree_mmi_list.size() else 0
+			col.disabled = order_in_variant >= limit
+
+	# แบ่งจำนวนหิน 3 ขนาดรวมให้เท่ากับ rock_target (60 / 100 / 150)
+	var rock_variants: int = maxi(1, _rock_mmi_list.size())
+	for s in range(rock_variants):
+		var rmmi: MultiMeshInstance3D = _rock_mmi_list[s]
+		if is_instance_valid(rmmi) and rmmi.multimesh != null:
+			var share_r: int = rock_target / rock_variants
+			if s < (rock_target % rock_variants):
+				share_r += 1
+			rmmi.multimesh.visible_instance_count = mini(share_r, rmmi.multimesh.instance_count)
+			rmmi.visibility_range_end = fog_dist + 5.0
+
+	for i in range(_rock_colliders.size()):
+		var rcol: CollisionShape3D = _rock_colliders[i]
+		if is_instance_valid(rcol):
+			var r_var: int = i % rock_variants
+			var r_ord: int = i / rock_variants
+			var r_lim: int = _rock_mmi_list[r_var].multimesh.visible_instance_count if r_var < _rock_mmi_list.size() else 0
+			rcol.disabled = r_ord >= r_lim
+
 	if is_instance_valid(_fire_particles):
-		_fire_particles.amount = maxi(8, int(round(32.0 * pscale)))
+		var ratio: float = float(particle_budget) / float(Config.BUDGET_MAX_PARTICLES)
+		_fire_particles.amount = maxi(10, int(round(40.0 * ratio)))
 
 
 func _sample_terrain_height(x: float, z: float) -> float:
-	# เนินเบา ๆ สูง <= 3.0 m พร้อมปรับเรียบรอบจุดเกิด กองไฟ ซุ้ม และลานลังทดสอบ
 	var raw_h: float = (
-		sin(x * 0.14) * cos(z * 0.12) * 1.15 +
-		sin((x + z) * 0.24) * 0.55 +
-		cos(x * 0.31 - z * 0.22) * 0.30 +
+		sin(x * 0.11) * cos(z * 0.10) * 1.35 +
+		sin((x + z) * 0.21) * 0.55 +
+		cos(x * 0.28 - z * 0.19) * 0.30 +
 		1.0
 	)
 	raw_h = clampf(raw_h, 0.0, 2.95)
 
 	var flat_zones: Array[Dictionary] = [
-		{"pos": Vector2(0.0, 12.0), "r": 5.5, "h": 0.45},
-		{"pos": Vector2(CAMPFIRE_POS.x, CAMPFIRE_POS.z), "r": 4.2, "h": 0.65},
-		{"pos": Vector2(SHELTER_POS.x, SHELTER_POS.z), "r": 4.8, "h": 0.70},
-		{"pos": Vector2(10.0, -12.0), "r": 6.5, "h": 0.60},
+		{"pos": Vector2(0.0, 12.0), "r": 6.0, "h": 0.45},
+		{"pos": Vector2(CAMPFIRE_POS.x, CAMPFIRE_POS.z), "r": 4.5, "h": 0.65},
+		{"pos": Vector2(SHELTER_POS.x, SHELTER_POS.z), "r": 5.0, "h": 0.70},
+		{"pos": Vector2(10.0, -12.0), "r": 6.8, "h": 0.60},
 	]
 	var p2 := Vector2(x, z)
 	for zone: Dictionary in flat_zones:
@@ -106,7 +189,6 @@ func _build_terrain() -> void:
 			var wz: float = -HALF_SIZE + float(gz) * step
 			var wy: float = _sample_terrain_height(wx, wz)
 			verts.append(Vector3(wx, wy, wz))
-			# กระเบื้อง 8x8 m -> 1 UV unit ต่อ 8 เมตร
 			uvs.append(Vector2(wx / 8.0, wz / 8.0))
 			var blend: float = clampf((wy - 0.5) / 2.2, 0.0, 1.0)
 			colors.append(green_col.lerp(brown_col, blend * 0.72))
@@ -131,12 +213,10 @@ func _build_terrain() -> void:
 	terrain_mesh_inst.mesh = arr_mesh
 	terrain_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain_mesh_inst.material_override = _create_grass_noise_material()
-
 	terrain_col.shape = arr_mesh.create_trimesh_shape()
 
 
 func _create_grass_noise_material() -> StandardMaterial3D:
-	# เท็กซ์เจอร์ noise 256x256 px ตามงบ <= 256 px ปูกระเบื้อง 8x8 m
 	var img: Image = Image.create(256, 256, false, Image.FORMAT_RGB8)
 	var nr := RandomNumberGenerator.new()
 	nr.seed = 404
@@ -174,11 +254,10 @@ func _build_boundary_walls() -> void:
 
 
 func _build_backdrop_hills() -> void:
-	# เนินเขา silhouette 3 ชั้นล้อมรอบ 92m / 114m / 138m (mesh แบนประหยัด draw call)
 	var layers: Array[Dictionary] = [
-		{"radius": 92.0, "height": 18.0, "col": Color(0.36, 0.48, 0.42), "seed": 11},
-		{"radius": 114.0, "height": 27.0, "col": Color(0.45, 0.56, 0.54), "seed": 22},
-		{"radius": 138.0, "height": 38.0, "col": Color(0.56, 0.65, 0.66), "seed": 33},
+		{"radius": 95.0, "height": 18.0, "col": Color(0.36, 0.48, 0.42), "seed": 11},
+		{"radius": 118.0, "height": 27.0, "col": Color(0.45, 0.56, 0.54), "seed": 22},
+		{"radius": 142.0, "height": 38.0, "col": Color(0.56, 0.65, 0.66), "seed": 33},
 	]
 	var segments: int = 36
 	for layer: Dictionary in layers:
@@ -196,13 +275,8 @@ func _build_backdrop_hills() -> void:
 			var p1 := Vector3(cos(a1) * rad, -4.0, sin(a1) * rad)
 			var p2 := Vector3(cos(a0) * rad, h0, sin(a0) * rad)
 			var p3 := Vector3(cos(a1) * rad, h1, sin(a1) * rad)
-			# หันหน้าเข้าหาผู้เล่นตรงกลาง
-			st.add_vertex(p0)
-			st.add_vertex(p2)
-			st.add_vertex(p1)
-			st.add_vertex(p1)
-			st.add_vertex(p2)
-			st.add_vertex(p3)
+			st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
+			st.add_vertex(p1); st.add_vertex(p2); st.add_vertex(p3)
 		st.generate_normals()
 		var mesh_inst := MeshInstance3D.new()
 		mesh_inst.mesh = st.commit()
@@ -215,6 +289,33 @@ func _build_backdrop_hills() -> void:
 		backdrop_root.add_child(mesh_inst)
 
 
+func _build_clouds() -> void:
+	# ระนาบเมฆ 2 ชั้นบนฟ้า เปิด/ปิดตามระดับกราฟิก (ต่ำ = ปิด, กลาง/สูง = เปิด)
+	var cloud_mat := StandardMaterial3D.new()
+	cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cloud_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloud_mat.albedo_color = Color(0.98, 0.99, 1.0, 0.42)
+
+	var cloud_specs: Array[Dictionary] = [
+		{"pos": Vector3(-25.0, 36.0, -35.0), "size": Vector2(42.0, 18.0)},
+		{"pos": Vector3(30.0, 42.0, 22.0), "size": Vector2(54.0, 22.0)},
+	]
+	for i in range(cloud_specs.size()):
+		var sp: Dictionary = cloud_specs[i]
+		var qm := QuadMesh.new()
+		qm.size = sp["size"]
+		qm.orientation = PlaneMesh.FACE_Y
+		var mi := MeshInstance3D.new()
+		mi.name = "Cloud_%d" % i
+		mi.mesh = qm
+		mi.position = sp["pos"]
+		mi.material_override = cloud_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		backdrop_root.add_child(mi)
+		_cloud_planes.append(mi)
+
+
 func _build_trees_and_rocks() -> void:
 	var used_positions: Array[Vector2] = [
 		Vector2(0.0, 12.0),
@@ -224,25 +325,25 @@ func _build_trees_and_rocks() -> void:
 		Vector2(10.0, -12.0),
 	]
 
-	# ต้นไม้โลว์โพลี 60 ต้น (3 แบบสลับ <= 100 tri/ต้น)
+	# ต้นไม้ 400 ต้น (ต่ำ 150 / กลาง 280 / สูง 400) ใน 3 MultiMesh
 	var tree_mat := StandardMaterial3D.new()
 	tree_mat.vertex_color_use_as_albedo = true
 	tree_mat.roughness = 0.92
 
 	var tree_meshes: Array[ArrayMesh] = [
-		_create_tree_mesh(0.24, 2.2, 1.4, 2.6, Color(0.18, 0.36, 0.16)),
-		_create_tree_mesh(0.20, 2.6, 1.2, 3.0, Color(0.22, 0.42, 0.18)),
-		_create_tree_mesh(0.28, 1.8, 1.6, 2.2, Color(0.25, 0.38, 0.15)),
+		_create_tree_mesh(0.24, 2.2, 1.35, 2.5, Color(0.18, 0.36, 0.16)),
+		_create_tree_mesh(0.20, 2.6, 1.15, 2.9, Color(0.22, 0.42, 0.18)),
+		_create_tree_mesh(0.28, 1.8, 1.50, 2.1, Color(0.25, 0.38, 0.15)),
 	]
 	var tree_transforms: Array[Array] = [[], [], []]
 
 	var placed_trees: int = 0
 	var attempts: int = 0
-	while placed_trees < 60 and attempts < 600:
+	while placed_trees < 400 and attempts < 3600:
 		attempts += 1
-		var rx: float = _rng.randf_range(-HALF_SIZE + 2.5, HALF_SIZE - 2.5)
-		var rz: float = _rng.randf_range(-HALF_SIZE + 2.5, HALF_SIZE - 2.5)
-		if not _is_clear_spot(Vector2(rx, rz), used_positions, 2.6):
+		var rx: float = _rng.randf_range(-HALF_SIZE + 2.0, HALF_SIZE - 2.0)
+		var rz: float = _rng.randf_range(-HALF_SIZE + 2.0, HALF_SIZE - 2.0)
+		if not _is_clear_spot(Vector2(rx, rz), used_positions, 2.3):
 			continue
 		used_positions.append(Vector2(rx, rz))
 		var ry: float = _sample_terrain_height(rx, rz)
@@ -251,13 +352,15 @@ func _build_trees_and_rocks() -> void:
 		var sc: float = _rng.randf_range(0.85, 1.20)
 		var xform := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(rx, ry - 0.1, rz))
 		tree_transforms[variant].append(xform)
-		_add_cylinder_collider(Vector3(rx, ry + 1.1, rz), 0.28 * sc, 2.4 * sc)
+		_tree_colliders.append(_add_cylinder_collider(Vector3(rx, ry + 1.1, rz), 0.28 * sc, 2.4 * sc))
 		placed_trees += 1
 
 	for v in range(3):
-		_create_multimesh("Trees_Var%d" % v, tree_meshes[v], tree_mat, tree_transforms[v])
+		var mmi: MultiMeshInstance3D = _create_multimesh("Trees_Var%d" % v, tree_meshes[v], tree_mat, tree_transforms[v])
+		if mmi != null:
+			_tree_mmi_list.append(mmi)
 
-	# หิน 40 ก้อน 3 ขนาด (<= 40 tri/ก้อน)
+	# หิน 150 ก้อน (ต่ำ 60 / กลาง 100 / สูง 150) ใน 3 MultiMesh
 	var rock_mat := StandardMaterial3D.new()
 	rock_mat.vertex_color_use_as_albedo = true
 	rock_mat.roughness = 0.95
@@ -267,11 +370,11 @@ func _build_trees_and_rocks() -> void:
 
 	var placed_rocks: int = 0
 	attempts = 0
-	while placed_rocks < 40 and attempts < 500:
+	while placed_rocks < 150 and attempts < 2200:
 		attempts += 1
 		var rx: float = _rng.randf_range(-HALF_SIZE + 2.0, HALF_SIZE - 2.0)
 		var rz: float = _rng.randf_range(-HALF_SIZE + 2.0, HALF_SIZE - 2.0)
-		if not _is_clear_spot(Vector2(rx, rz), used_positions, 2.0):
+		if not _is_clear_spot(Vector2(rx, rz), used_positions, 1.8):
 			continue
 		used_positions.append(Vector2(rx, rz))
 		var ry: float = _sample_terrain_height(rx, rz)
@@ -280,15 +383,17 @@ func _build_trees_and_rocks() -> void:
 		var yaw: float = _rng.randf_range(0.0, TAU)
 		var xform := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * 0.72, sc)), Vector3(rx, ry + 0.12 * sc, rz))
 		rock_transforms[size_idx].append(xform)
-		_add_sphere_collider(Vector3(rx, ry + 0.28 * sc, rz), 0.72 * sc)
+		_rock_colliders.append(_add_sphere_collider(Vector3(rx, ry + 0.28 * sc, rz), 0.72 * sc))
 		placed_rocks += 1
 
 	for s in range(3):
-		_create_multimesh("Rocks_Size%d" % s, rock_mesh, rock_mat, rock_transforms[s])
+		var rmmi: MultiMeshInstance3D = _create_multimesh("Rocks_Size%d" % s, rock_mesh, rock_mat, rock_transforms[s])
+		if rmmi != null:
+			_rock_mmi_list.append(rmmi)
 
 
 func _build_grass_tufts() -> void:
-	# พุ่มหญ้า 150 จุด (cross-quad 2 แผ่น = 4 tri/จุด)
+	# หญ้า 600 จุด (ต่ำ 150 / กลาง 300 / สูง 600)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var col_base := Color(0.22, 0.36, 0.14)
@@ -317,18 +422,17 @@ func _build_grass_tufts() -> void:
 	grass_mat.roughness = 0.9
 
 	var transforms: Array = []
-	for i in range(150):
+	for i in range(600):
 		var gx: float = _rng.randf_range(-HALF_SIZE + 1.5, HALF_SIZE - 1.5)
 		var gz: float = _rng.randf_range(-HALF_SIZE + 1.5, HALF_SIZE - 1.5)
 		var gy: float = _sample_terrain_height(gx, gz)
 		var yaw: float = _rng.randf_range(0.0, TAU)
 		var sc: float = _rng.randf_range(0.8, 1.35)
 		transforms.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(gx, gy - 0.02, gz)))
-	_create_multimesh("GrassTufts", grass_mesh, grass_mat, transforms)
+	_grass_mmi = _create_multimesh("GrassTufts", grass_mesh, grass_mat, transforms)
 
 
 func _build_crates_and_barrels() -> void:
-	# ลังไม้ 8 ใบ + ถัง 4 ใบ = 12 ใบ (MultiMeshInstance3D + StaticBody3D colliders ปีนขึ้นได้)
 	var crate_mesh := BoxMesh.new()
 	crate_mesh.size = Vector3.ONE
 	var crate_mat := StandardMaterial3D.new()
@@ -350,7 +454,6 @@ func _build_crates_and_barrels() -> void:
 		{"pos": Vector3(-1.4, 0.0, 7.8), "size": Vector3(1.4, 1.8, 1.4)},
 		{"pos": Vector3(3.0, 0.0, 7.5), "size": Vector3(1.6, 1.1, 1.6)},
 		{"pos": Vector3(-8.5, 0.0, -1.5), "size": Vector3(1.3, 0.9, 1.3)},
-		# บันไดลังปีนขึ้นจุดตกสูง > 4 m เพื่อทดสอบดาเมจตก
 		{"pos": Vector3(10.0, 0.0, -7.0), "size": Vector3(2.2, 1.2, 2.2)},
 		{"pos": Vector3(10.0, 0.0, -9.5), "size": Vector3(2.2, 2.4, 2.2)},
 		{"pos": Vector3(10.0, 0.0, -12.0), "size": Vector3(2.2, 3.6, 2.2)},
@@ -397,7 +500,6 @@ func _build_campfire() -> void:
 	fire_root.position = base_pos
 	poi_root.add_child(fire_root)
 
-	# ขอนไม้ 5 ท่อนเป็น MultiMesh เดียวหรือวางรวมด้วย SurfaceTool (ประหยัด draw call)
 	var log_mesh := CylinderMesh.new()
 	log_mesh.top_radius = 0.08
 	log_mesh.bottom_radius = 0.09
@@ -438,7 +540,7 @@ func _build_campfire() -> void:
 	grad.set_color(1, Color(0.9, 0.22, 0.05, 0.0))
 
 	_fire_particles = CPUParticles3D.new()
-	_fire_particles.amount = maxi(8, int(round(32.0 * Perf.particle_scale)))
+	_fire_particles.amount = 32
 	_fire_particles.lifetime = 1.05
 	_fire_particles.mesh = p_mesh
 	_fire_particles.direction = Vector3(0, 1, 0)
@@ -456,7 +558,6 @@ func _build_campfire() -> void:
 
 
 func _build_wooden_shelter() -> void:
-	# ซุ้มไม้: เสา 4 ต้น + หลังคาใบไม้
 	var sy: float = _sample_terrain_height(SHELTER_POS.x, SHELTER_POS.z)
 	var base := Vector3(SHELTER_POS.x, sy, SHELTER_POS.z)
 
@@ -493,7 +594,6 @@ func _build_wooden_shelter() -> void:
 
 
 func _build_cloth_flag() -> void:
-	# ธงผ้า 1 ผืน (2 แผ่นย่อย) ขยับด้วย vertex shader เบา ๆ
 	var fy: float = _sample_terrain_height(FLAG_POS.x, FLAG_POS.z)
 	var base := Vector3(FLAG_POS.x, fy, FLAG_POS.z)
 
@@ -518,7 +618,6 @@ func _build_cloth_flag() -> void:
 	cloth.name = "FlagCloth"
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# 2 แผ่นต่อกันตามแนว X (UV.x = 0 -> 0.5 -> 1.0)
 	var w: float = 1.2
 	var h: float = 0.7
 	for seg in range(2):
@@ -567,7 +666,6 @@ func _create_tree_mesh(trunk_r: float, trunk_h: float, crown_r: float, crown_h: 
 	var bark_col := Color(0.36, 0.23, 0.13)
 	var sides: int = 6
 
-	# ลำต้น 6 เหลี่ยม
 	for i in range(sides):
 		var a0: float = (float(i) / float(sides)) * TAU
 		var a1: float = (float(i + 1) / float(sides)) * TAU
@@ -582,7 +680,6 @@ func _create_tree_mesh(trunk_r: float, trunk_h: float, crown_r: float, crown_h: 
 		st.set_color(bark_col); st.add_vertex(t1)
 		st.set_color(bark_col); st.add_vertex(t0)
 
-	# พุ่มใบกรวย 2 ชั้น (<= 60 tri รวมทั้งต้น ~72 tri)
 	for tier in range(2):
 		var base_y: float = trunk_h * (0.72 if tier == 0 else 1.15)
 		var r: float = crown_r * (1.0 if tier == 0 else 0.72)
@@ -625,13 +722,14 @@ func _create_rock_mesh() -> ArrayMesh:
 	return am
 
 
-func _create_multimesh(node_name: String, mesh_res: Mesh, mat: Material, transforms: Array, parent_node: Node = null) -> void:
+func _create_multimesh(node_name: String, mesh_res: Mesh, mat: Material, transforms: Array, parent_node: Node = null) -> MultiMeshInstance3D:
 	if transforms.is_empty():
-		return
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh_res
 	mm.instance_count = transforms.size()
+	mm.visible_instance_count = transforms.size()
 	for i in range(transforms.size()):
 		mm.set_instance_transform(i, transforms[i])
 
@@ -644,9 +742,10 @@ func _create_multimesh(node_name: String, mesh_res: Mesh, mat: Material, transfo
 		parent_node.add_child(mmi)
 	else:
 		props_root.add_child(mmi)
+	return mmi
 
 
-func _add_cylinder_collider(pos: Vector3, radius: float, height: float) -> void:
+func _add_cylinder_collider(pos: Vector3, radius: float, height: float) -> CollisionShape3D:
 	var body := StaticBody3D.new()
 	body.position = pos
 	var col := CollisionShape3D.new()
@@ -656,9 +755,10 @@ func _add_cylinder_collider(pos: Vector3, radius: float, height: float) -> void:
 	col.shape = shape
 	body.add_child(col)
 	colliders_root.add_child(body)
+	return col
 
 
-func _add_sphere_collider(pos: Vector3, radius: float) -> void:
+func _add_sphere_collider(pos: Vector3, radius: float) -> CollisionShape3D:
 	var body := StaticBody3D.new()
 	body.position = pos
 	var col := CollisionShape3D.new()
@@ -667,9 +767,10 @@ func _add_sphere_collider(pos: Vector3, radius: float) -> void:
 	col.shape = shape
 	body.add_child(col)
 	colliders_root.add_child(body)
+	return col
 
 
-func _add_box_collider(pos: Vector3, size: Vector3) -> void:
+func _add_box_collider(pos: Vector3, size: Vector3) -> CollisionShape3D:
 	var body := StaticBody3D.new()
 	body.position = pos
 	var col := CollisionShape3D.new()
@@ -678,6 +779,7 @@ func _add_box_collider(pos: Vector3, size: Vector3) -> void:
 	col.shape = shape
 	body.add_child(col)
 	colliders_root.add_child(body)
+	return col
 
 
 func _is_clear_spot(candidate: Vector2, existing: Array[Vector2], min_dist: float) -> bool:

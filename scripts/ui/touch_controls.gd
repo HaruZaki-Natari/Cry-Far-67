@@ -152,6 +152,10 @@ func _handle_touch_up(finger_idx: int) -> void:
 		_look_finger = -1
 
 
+func reset_joystick() -> void:
+	_release_all_fingers()
+
+
 func _release_all_fingers() -> void:
 	if _joy_finger != -1 or _look_finger != -1 or not _button_fingers.is_empty():
 		_joy_finger = -1

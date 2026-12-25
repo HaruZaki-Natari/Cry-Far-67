@@ -10,21 +10,31 @@ class_name HudController
 @onready var debug_overlay: DebugOverlay = $SafeMargin/RootLayout/TopRow/TopRightBox/DebugOverlay
 @onready var btn_settings: Button = $SafeMargin/RootLayout/TopRow/TopRightBox/SettingsButton
 @onready var settings_panel: SettingsPanel = $SafeMargin/SettingsPanel
+@onready var toast_label: Label = $SafeMargin/ToastLabel
 @onready var damage_flash: ColorRect = $DamageFlash
 
 var _flash_alpha: float = 0.0
+var _toast_timer: float = 0.0
 var _last_window_size: Vector2i = Vector2i.ZERO
 var _last_safe_area: Rect2i = Rect2i()
+var _last_orientation: int = -1
 
 
 func _ready() -> void:
 	EventBus.player_hp_changed.connect(_on_hp_changed)
 	EventBus.player_stamina_changed.connect(_on_stamina_changed)
 	EventBus.player_damaged.connect(_on_player_damaged)
+	EventBus.graphics_tier_changed.connect(_on_graphics_tier_changed)
+	EventBus.orientation_changed.connect(_on_orientation_changed)
 	btn_settings.pressed.connect(_on_settings_pressed)
+
+	get_viewport().size_changed.connect(_on_viewport_or_window_resized)
+	if get_window() != null:
+		get_window().size_changed.connect(_on_viewport_or_window_resized)
 
 	touch_controls.blocking_overlay = settings_panel
 	touch_controls.interactive_hud_rects = [btn_settings, debug_overlay]
+	toast_label.visible = false
 	_apply_safe_area()
 
 
@@ -37,12 +47,38 @@ func bind_player(player_node: PlayerController) -> void:
 func _process(delta: float) -> void:
 	var win_size: Vector2i = DisplayServer.window_get_size()
 	var safe_area: Rect2i = DisplayServer.get_display_safe_area()
-	if win_size != _last_window_size or safe_area != _last_safe_area:
-		_apply_safe_area()
+	var orient: int = DisplayServer.screen_get_orientation()
+	if win_size != _last_window_size or safe_area != _last_safe_area or orient != _last_orientation:
+		_on_screen_geometry_changed()
 
 	if _flash_alpha > 0.0:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 1.8)
 		damage_flash.color = Color(0.85, 0.08, 0.08, _flash_alpha)
+
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0:
+			toast_label.visible = false
+
+
+func _on_viewport_or_window_resized() -> void:
+	_on_screen_geometry_changed()
+
+
+func _on_orientation_changed(_mode: int) -> void:
+	call_deferred("_on_screen_geometry_changed")
+
+
+func _on_screen_geometry_changed() -> void:
+	_apply_safe_area()
+	touch_controls.reset_joystick()
+
+
+func _on_graphics_tier_changed(tier: String, is_auto: bool, _preset: Dictionary) -> void:
+	if is_auto:
+		toast_label.text = "ปรับกราฟิกเป็น: %s (อัตโนมัติ)" % Config.get_tier_label(tier)
+		toast_label.visible = true
+		_toast_timer = 3.5
 
 
 func _on_settings_pressed() -> void:
@@ -57,6 +93,7 @@ func _apply_safe_area() -> void:
 	var safe: Rect2i = DisplayServer.get_display_safe_area()
 	_last_window_size = win_size
 	_last_safe_area = safe
+	_last_orientation = DisplayServer.screen_get_orientation()
 
 	var visible_size: Vector2 = get_viewport().get_visible_rect().size
 	if visible_size.x <= 0.0 or visible_size.y <= 0.0:
@@ -89,6 +126,12 @@ func _apply_safe_area() -> void:
 		Vector2(maxf(200.0, visible_size.x - left_m - right_m), maxf(150.0, visible_size.y - top_m - bottom_m))
 	)
 	touch_controls.set_safe_rect_canvas(safe_rect)
+
+	if is_instance_valid(settings_panel):
+		settings_panel.custom_minimum_size = Vector2(
+			minf(860.0, safe_rect.size.x * 0.84),
+			minf(680.0, safe_rect.size.y * 0.86)
+		)
 
 
 func _on_hp_changed(current_hp: float, max_hp: float) -> void:

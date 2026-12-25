@@ -15,6 +15,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	EventBus.benchmark_started.connect(_on_benchmark_started)
 	EventBus.benchmark_finished.connect(_on_benchmark_finished)
+	EventBus.graphics_tier_changed.connect(_on_graphics_or_orient_changed)
+	EventBus.orientation_changed.connect(_on_orient_changed)
 	_update_text()
 
 
@@ -70,7 +72,7 @@ func _cancel_hold() -> void:
 
 
 func _update_hold_text() -> void:
-	label_stats.text = "กดค้างเพื่อวัดงบจริง: %.1f / 1.5 วิ" % minf(_hold_time, HOLD_TO_BENCHMARK_SEC)
+	label_stats.text = "กดค้างวัดงบจริง: %.1f / 1.5 วิ" % minf(_hold_time, HOLD_TO_BENCHMARK_SEC)
 
 
 func _on_benchmark_started(_duration: float) -> void:
@@ -80,6 +82,14 @@ func _on_benchmark_started(_duration: float) -> void:
 
 func _on_benchmark_finished(_results: Dictionary) -> void:
 	_showing_summary = true
+	_update_text()
+
+
+func _on_graphics_or_orient_changed(_tier: String, _is_auto: bool, _preset: Dictionary) -> void:
+	_update_text()
+
+
+func _on_orient_changed(_mode: int) -> void:
 	_update_text()
 
 
@@ -95,7 +105,7 @@ func _update_text() -> void:
 	if _showing_summary and not Perf.last_benchmark_results.is_empty():
 		var r: Dictionary = Perf.last_benchmark_results
 		label_stats.text = (
-			"สรุปผล 30s (%s) | Cap %d\n" % [Config.GAME_VERSION, int(r["applied_cap"])] +
+			"ผลวัด 30s (%s) | Cap %d\n" % [Config.GAME_VERSION, int(r["applied_cap"])] +
 			"Avg: %.1f FPS (%.1f ms)\n" % [float(r["avg_fps"]), float(r["avg_ms"])] +
 			"p95: %.1f ms | p99: %.1f ms\n" % [float(r["p95_ms"]), float(r["p99_ms"])] +
 			"DC: %d | Tri: %d\n" % [int(r["avg_draw_calls"]), int(r["avg_triangles"])] +
@@ -103,9 +113,24 @@ func _update_text() -> void:
 		)
 		return
 
-	var cap_label: String = "%d" % Config.get_effective_fps_cap()
-	var thermal_flag: String = "T!" if Perf.thermal_guard_active else "OK"
+	var win_sz: Vector2i = DisplayServer.window_get_size()
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	var actual_orient: int = DisplayServer.screen_get_orientation()
+	if actual_orient < 0:
+		actual_orient = Config.orientation_mode
+
+	var cap_val: int = Config.get_effective_fps_cap()
+	var cap_label: String = "ไม่จำกัด" if cap_val == 0 else str(cap_val)
+	var mode_tag: String = "อัตโนมัติ" if Config.graphics_mode == "auto" else "ตั้งเอง"
+
 	label_stats.text = (
-		"%s | FPS %.0f/%s (%.1fms)\n" % [Config.GAME_VERSION, Perf.fps, cap_label, Perf.frame_ms] +
-		"DC %d/%d | Tri %d | %.0fMB [%s]" % [Perf.draw_calls, Config.BUDGET_MAX_DRAW_CALLS, Perf.triangles, Perf.ram_mb, thermal_flag]
+		"%s | FPS %.0f/%s (%.1fms) | DC %d/%d | Tri %d | %.0fMB\n" % [
+			Config.GAME_VERSION, Perf.fps, cap_label, Perf.frame_ms,
+			Perf.draw_calls, Config.BUDGET_MAX_DRAW_CALLS, Perf.triangles, Perf.ram_mb
+		] +
+		"จอ %dx%d | Safe (%d,%d,%dx%d) | ทิศ: %s\n" % [
+			win_sz.x, win_sz.y, safe.position.x, safe.position.y, safe.size.x, safe.size.y,
+			Config.get_orientation_label(actual_orient)
+		] +
+		"กราฟิก: %s (%s) | Scale: %.2f" % [Config.get_tier_label(), mode_tag, Perf.render_scale]
 	)

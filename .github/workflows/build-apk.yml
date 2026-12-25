@@ -14,7 +14,7 @@ permissions:
 env:
   GODOT_VERSION: 4.8-stable
   TEMPLATE_DIR_NAME: 4.8.stable
-  PHASE_TAG: v0.1.5
+  PHASE_TAG: v0.0.1
 
 jobs:
   build-apk:
@@ -119,8 +119,9 @@ jobs:
           name: Cry Far 67 (${{ steps.meta.outputs.tag }})
           body: |
             บิลด์อัตโนมัติจาก GitHub Actions สำหรับ **Cry Far 67** (`${{ steps.meta.outputs.tag }}`)
-            - เป้าหมาย: Android 8.0+ (API 26–34), arm64-v8a
-            - Renderer: GLES3 Compatibility (render scale 0.65, 30 FPS)
+            - ระยะ 0: แก้การหมุนจอ 2 ด้าน (SENSOR_LANDSCAPE + ตัวเลือกตั้งค่า + Safe Area อัตโนมัติ)
+            - ระบบกราฟิก 4 โหมด (ต่ำ/กลาง/สูง/อัตโนมัติ + hysteresis กันกระพริบ + โหมดวัดประสิทธิภาพ 30 วิ)
+            - เป้าหมาย: Android 8.0+ (API 26–34), arm64-v8a, GLES3 Compatibility
           files: build/*.apk
           prerelease: true
           fail_on_unmatched_files: true
